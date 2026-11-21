@@ -5,6 +5,8 @@ on:
     branches: [dev]
     paths:
       - .github/workflows/event-feed-pilot.yml
+      - tools/scraper/scraper.py
+      - tools/scraper/requirements.txt
   workflow_dispatch:
   schedule:
     - cron: "7,37 * * * *"
@@ -28,8 +30,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - run: python -m pip install -r requirements.txt playwright==1.65.2
-      - run: python -m playwright install --with-deps chromium
+      - run: python -m pip install -r requirements.txt -r tools/scraper/requirements.txt
+      - run: python -m playwright install --with-deps --no-shell chromium
       - name: Restore the previous scraper state
         env:
           KV_TOKEN: ${{ secrets.CLOUDFLARE_KV_TOKEN }}
@@ -49,13 +51,30 @@ jobs:
             404) rm "$RUNNER_TEMP/events.sqlite3" ;;
             *) echo "::error::Could not restore scraper state (HTTP $code)"; exit 1 ;;
           esac
-      - name: Try the two public fanpages
+      - name: Collect the public pages in the source inventory
         run: |
           scrape_status=0
-          python -m tools.scraper.scraper --page https://www.facebook.com/DoanHoiITUTE/ --page https://www.facebook.com/FCE.Media/ --state "$RUNNER_TEMP/events.sqlite3" --output "$RUNNER_TEMP/scrape-report.json" || scrape_status=$?
+          python -m tools.scraper.scraper --state "$RUNNER_TEMP/events.sqlite3" --output "$RUNNER_TEMP/scrape-report.json" || scrape_status=$?
           cat "$RUNNER_TEMP/scrape-report.json"
-          test "$scrape_status" = 0
-          python -c 'import json,sys; report=json.load(open(sys.argv[1])); print(json.dumps(report["sources"], ensure_ascii=False)); assert not report["errors"] and len(report["sources"]) == 2 and all(source["status"] == "ok" for source in report["sources"])' "$RUNNER_TEMP/scrape-report.json"
+          if [[ "$scrape_status" != 0 && "$scrape_status" != 2 ]]; then exit "$scrape_status"; fi
+          python - "$RUNNER_TEMP/scrape-report.json" <<'PYTHON'
+          import json
+          import sys
+          from pathlib import Path
+
+          from tools.scraper.scraper import inventory_pages
+
+          report = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+          expected = set(inventory_pages())
+          checked = {source["page_url"] for source in report["sources"]}
+          checked.update(error["url"] for error in report["errors"] if error["url"] in expected)
+          readable = {source["page_url"] for source in report["sources"] if source["status"] == "ok"}
+          if checked != expected or not readable:
+              sys.exit("Inventory scan was incomplete or no timeline was readable.")
+          print(f"Checked {len(checked)} inventory sources; {len(readable)} timelines readable.")
+          if readable != expected or report["errors"]:
+              print("::warning::Some fanpage data was unavailable; publishing from readable sources and retained events.")
+          PYTHON
       - name: Generate the public event feed
         if: ${{ !cancelled() }}
         env:

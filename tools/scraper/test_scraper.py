@@ -5,8 +5,8 @@ import unittest
 from unittest.mock import patch
 
 from scraper import (
-    VIETNAM, EmbedParser, browser_timestamp, collect_posts, discover_posts, extract_event, newest_posts,
-    open_state, post_url, prune_state, read_post,
+    VIETNAM, EmbedParser, browser_candidates, browser_timestamp, collect_posts, discover_posts, extract_event, newest_posts,
+    open_state, post_url, prune_state, public_profile_id, read_post,
 )
 
 
@@ -66,6 +66,33 @@ class ScraperTest(unittest.TestCase):
             ], NOW.date(), 2),
             ([FUTURE, URL], "ok"),
         )
+
+    def test_browser_candidates_keep_page_links_even_if_date_is_relative(self):
+        rows = [
+            {"url": URL, "timestamp": "Saturday 21 November 2026 at 09:00"},
+            {"url": URL, "timestamp": "14 hours ago"},
+            {"url": FUTURE, "timestamp": "1 hour ago"},
+            {"url": "https://www.facebook.com/another/posts/42/", "timestamp": ""},
+        ]
+        self.assertEqual(browser_candidates(rows, {"school"}), {URL: NOW, FUTURE: None})
+
+    def test_numeric_owner_from_public_profile_metadata(self):
+        profile = public_profile_id("fb://profile/12345678")
+        self.assertIsNone(public_profile_id("fb://profile/12345678/other"))
+        self.assertIsNone(public_profile_id("https://elsewhere.example/profile/12345678"))
+        numeric = "https://www.facebook.com/story.php?story_fbid=42&id=12345678"
+        rows = [
+            {"url": numeric, "timestamp": "3 hours ago", "unix": str(int(NOW.timestamp()))},
+            {"url": URL, "timestamp": "", "datetime": "2026-11-21T03:00:00Z"},
+            {"url": FUTURE, "timestamp": "", "datetime": "2026-11-21T03:00:00"},
+            {"url": "https://www.facebook.com/999/posts/42/", "timestamp": "",
+             "unix": str(int(NOW.timestamp()))},
+        ]
+        candidates = browser_candidates(rows, {"school", profile})
+        self.assertEqual(candidates, {numeric: NOW, URL: NOW.replace(hour=10), FUTURE: None})
+        self.assertEqual(newest_posts("https://www.facebook.com/school/",
+                                      [(numeric, NOW)], NOW.date(), 5, aliases={profile}),
+                         ([numeric], "ok"))
 
     def test_share_canonical_url_and_offsite_rejection(self):
         self.assertEqual(post_url("https://www.facebook.com/school/posts/long-slug/123/"),
