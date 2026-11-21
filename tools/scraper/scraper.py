@@ -225,7 +225,7 @@ def discover_browser_posts(url, limit, today):
     candidates = {}
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(channel="msedge" if sys.platform == "win32" else "chromium")
+            browser = playwright.chromium.launch(channel="chromium", headless=True)
             page = browser.new_page(
                 locale="en-US", timezone_id="Asia/Ho_Chi_Minh",
                 viewport={"width": 1440, "height": 1000},

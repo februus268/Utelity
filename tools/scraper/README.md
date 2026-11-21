@@ -4,7 +4,7 @@ Công cụ Python 3.10+ đọc dữ liệu công khai từ các khung nhúng Fac
 
 ## Chạy thử
 
-Cài Playwright trong môi trường Python của dự án bằng `python -m pip install playwright`. Trên Windows, scraper dùng Microsoft Edge đã cài. Trên Linux, chuẩn bị Chromium bằng `python -m playwright install --with-deps chromium`.
+Từ thư mục gốc repo, chạy `python -m pip install -r tools/scraper/requirements.txt` và `python -m playwright install --no-shell chromium`. Trên Linux, thêm `--with-deps` vào lệnh cài Chromium để cài thư viện hệ thống cần thiết. Scraper dùng Chromium đi kèm đúng phiên bản Playwright trên cả Windows và GitHub Actions, với phiên trình duyệt mới cho mỗi nguồn. Extension chỉ đọc JSON đã xuất nên người dùng không cần cài các công cụ này.
 
 Từ thư mục scraper:
 
