@@ -33,3 +33,8 @@ Scraper chạy độc lập với popup. Chu kỳ 30 phút là tần suất dự
 Workflow `Event feed pilot` chạy Chromium trên GitHub Actions và đọc toàn bộ fanpage từ [source inventory](../../docs/product/source-inventory.md). Một nguồn có thể đọc được timeline nhưng chưa có bài hôm nay. Nếu một số nguồn lỗi, workflow dùng các nguồn đọc được và các sự kiện đang lưu còn hạn. Nếu không đọc được timeline nào, workflow giữ nguyên bản JSON đã xuất bản. Báo cáo và bản JSON nằm trong artifact `event-feed-pilot`.
 
 Worker trong `event-feed-worker.mjs` đọc khóa `public-events` từ KV binding `EVENT_FEED` và trả JSON ở `GET /events`. Khi thử một lần, tải artifact `events.json` lên đúng khóa đó. JSON chứa `generated_at` và danh sách `events`; popup cần hỗ trợ định dạng này và được cấp quyền cho URL Worker trước khi chuyển sang đường đọc mới.
+
+
+## Nhận diện link bài và ngày đăng
+
+Bộ đọc tham khảo cách tách mã trang, link bài và thời điểm đăng của [kevinzg/facebook-scraper](https://github.com/kevinzg/facebook-scraper). Utelity dùng metadata công khai để xác nhận mã số thuộc đúng fanpage, ưu tiên timestamp có cấu trúc ở cạnh link bài, và dùng khung nhúng để xác nhận khi cần. Các giao diện mobile cũ, dữ liệu nội bộ và cookie tài khoản không được dùng. Nguồn yêu cầu đăng nhập được ghi riêng trong báo cáo.

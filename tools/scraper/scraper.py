@@ -169,9 +169,9 @@ def facebook_owner(url):
     return parse_qs(parts.query).get("id", [parts.path.strip("/").split("/")[0].casefold()])[0]
 
 
-def newest_posts(page, entries, today, limit):
-    owner = facebook_owner(page)
-    dated = {url: timestamp for url, timestamp in entries if facebook_owner(url) == owner}
+def newest_posts(page, entries, today, limit, *, aliases=()):
+    owners = {facebook_owner(page), *aliases}
+    dated = {url: timestamp for url, timestamp in entries if facebook_owner(url) in owners}
     ordered = sorted(dated, key=dated.get, reverse=True)
     return [url for url in ordered if dated[url].date() == today][:limit], (
         "ok" if dated else "timeline_unavailable"
@@ -201,13 +201,33 @@ def browser_timestamp(value):
 TIMELINE_LINKS = 'a[href*="/posts/"], a[href*="/permalink/"], a[href*="story_fbid="]'
 
 
-def browser_candidates(rows, owner):
+def public_profile_id(app_url):
+    match = re.fullmatch(r"fb://(?:page|profile)/([0-9]+)", app_url or "")
+    return match[1] if match else None
+
+
+def post_header_timestamp(row):
+    unix = row.get("unix")
+    if unix and re.fullmatch(r"[0-9]{1,10}", unix):
+        return datetime.fromtimestamp(int(unix), VIETNAM)
+    iso = row.get("datetime")
+    if iso:
+        try:
+            parsed = datetime.fromisoformat(iso)
+            if parsed.tzinfo is not None:
+                return parsed.astimezone(VIETNAM)
+        except ValueError:
+            pass
+    return browser_timestamp(row["timestamp"])
+
+
+def browser_candidates(rows, owners):
     candidates = {}
     for row in rows:
         permalink = post_url(row["url"])
-        if not permalink or facebook_owner(permalink) != owner:
+        if not permalink or facebook_owner(permalink) not in owners:
             continue
-        timestamp = browser_timestamp(row["timestamp"])
+        timestamp = post_header_timestamp(row)
         if timestamp or permalink not in candidates:
             candidates[permalink] = timestamp
     return candidates
@@ -221,7 +241,7 @@ def discover_browser_posts(url, limit, today):
         return [], "browser_not_installed"
 
     url = page_url(url)
-    owner = facebook_owner(url)
+    owners = {facebook_owner(url)}
     candidates = {}
     try:
         with sync_playwright() as playwright:
@@ -239,6 +259,16 @@ def discover_browser_posts(url, limit, today):
             if urlsplit(page.url).path.startswith(("/login", "/checkpoint")):
                 return [], "browser_login_required"
 
+            canonical = page.locator('meta[property="og:url"]').first
+            app_link = page.locator('meta[property="al:android:url"]').first
+            # The profile ID belongs to this source only when its canonical
+            # page identifies the same owner. Never learn it from a post link.
+            if canonical.count() and app_link.count():
+                canonical_url = canonical.get_attribute("content")
+                if canonical_url and facebook_owner(canonical_url) in owners:
+                    profile = public_profile_id(app_link.get_attribute("content"))
+                    if profile:
+                        owners.add(profile)
             links = page.locator(TIMELINE_LINKS)
             close = page.get_by_role("button", name="Close", exact=True)
             for distance in (650, 550):
@@ -252,11 +282,16 @@ def discover_browser_posts(url, limit, today):
                     links.first.wait_for(state="attached", timeout=7000)
                 except BrowserTimeout:
                     continue
-                rows = links.evaluate_all("""links => links.slice(0, 40).map(link => ({
-                    url: link.href,
-                    timestamp: link.parentElement?.textContent ?? ""
-                }))""")
-                for candidate, stamp in browser_candidates(rows, owner).items():
+                rows = links.evaluate_all("""links => links.slice(0, 40).map(link => {
+                    const header = link.parentElement;
+                    return {
+                        url: link.href,
+                        timestamp: header?.textContent ?? "",
+                        unix: header?.querySelector("abbr[data-utime]")?.getAttribute("data-utime"),
+                        datetime: header?.querySelector("time[datetime]")?.getAttribute("datetime")
+                    };
+                })""")
+                for candidate, stamp in browser_candidates(rows, owners).items():
                     if stamp or candidate not in candidates:
                         candidates[candidate] = stamp
                 if any(candidates.values()):
@@ -281,7 +316,7 @@ def discover_browser_posts(url, limit, today):
                 dated.append((link, datetime.fromisoformat(published_at)))
     if not dated:
         return [], "browser_post_dates_unavailable"
-    return newest_posts(url, dated, today, limit)
+    return newest_posts(url, dated, today, limit, aliases=owners)
 
 
 def read_post(url):
