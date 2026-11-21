@@ -6,6 +6,8 @@ on:
     paths:
       - .github/workflows/event-feed-pilot.yml
   workflow_dispatch:
+  schedule:
+    - cron: "7,37 * * * *"
 
 permissions:
   contents: read
@@ -20,23 +22,62 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: dev
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: python -m pip install -r requirements.txt playwright==1.65.2
       - run: python -m playwright install --with-deps chromium
+      - name: Restore the previous scraper state
+        env:
+          KV_TOKEN: ${{ secrets.CLOUDFLARE_KV_TOKEN }}
+          KV_URL: https://api.cloudflare.com/client/v4/accounts/${{ vars.CLOUDFLARE_ACCOUNT_ID }}/storage/kv/namespaces/${{ vars.CLOUDFLARE_KV_NAMESPACE_ID }}/values
+        run: |
+          if [[ -z "$KV_TOKEN" ]]; then
+            if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+              echo "::error::Set CLOUDFLARE_KV_TOKEN before running the scheduled publisher."
+              exit 1
+            fi
+            exit 0
+          fi
+          code=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/events.sqlite3" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $KV_TOKEN" "$KV_URL/scraper-state")
+          case "$code" in
+            200) ;;
+            404) rm "$RUNNER_TEMP/events.sqlite3" ;;
+            *) echo "::error::Could not restore scraper state (HTTP $code)"; exit 1 ;;
+          esac
       - name: Try the two public fanpages
         run: |
           scrape_status=0
           python -m tools.scraper.scraper --page https://www.facebook.com/DoanHoiITUTE/ --page https://www.facebook.com/FCE.Media/ --state "$RUNNER_TEMP/events.sqlite3" --output "$RUNNER_TEMP/scrape-report.json" || scrape_status=$?
           cat "$RUNNER_TEMP/scrape-report.json"
           test "$scrape_status" = 0
-          python -c 'import json,sys; report=json.load(open(sys.argv[1])); print(json.dumps(report["sources"], ensure_ascii=False)); assert len(report["sources"]) == 2 and all(source["status"] == "ok" for source in report["sources"])' "$RUNNER_TEMP/scrape-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1])); print(json.dumps(report["sources"], ensure_ascii=False)); assert not report["errors"] and len(report["sources"]) == 2 and all(source["status"] == "ok" for source in report["sources"])' "$RUNNER_TEMP/scrape-report.json"
       - name: Generate the public event feed
         if: ${{ !cancelled() }}
         env:
           UTELITY_SCRAPER_DB: ${{ runner.temp }}/events.sqlite3
         run: python -m tools.scraper.export_feed "$RUNNER_TEMP/events.json"
+      - name: Publish the verified feed to Cloudflare
+        if: ${{ success() }}
+        env:
+          KV_TOKEN: ${{ secrets.CLOUDFLARE_KV_TOKEN }}
+          KV_URL: https://api.cloudflare.com/client/v4/accounts/${{ vars.CLOUDFLARE_ACCOUNT_ID }}/storage/kv/namespaces/${{ vars.CLOUDFLARE_KV_NAMESPACE_ID }}/values
+        run: |
+          if [[ -z "$KV_TOKEN" ]]; then
+            echo "::notice::Dry run: Cloudflare token is not configured."
+            exit 0
+          fi
+          upload() {
+            curl --silent --show-error --fail --max-time 20 --request PUT \
+              -H "Authorization: Bearer $KV_TOKEN" --header "Content-Type: application/octet-stream" \
+              --data-binary "@$1" "$KV_URL/$2" > /dev/null
+          }
+          upload "$RUNNER_TEMP/events.sqlite3" scraper-state
+          upload "$RUNNER_TEMP/events.json" public-events
       - uses: actions/upload-artifact@v4
         if: always()
         with:
