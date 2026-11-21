@@ -3,9 +3,8 @@ const refreshButton = document.querySelector("#refresh");
 const eventList = document.querySelector("#events");
 const statusLine = document.querySelector("#status");
 
-const vietnamTime = new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "short",
-    timeStyle: "short",
+const vietnamDate = new Intl.DateTimeFormat("vi-VN", {
+    dateStyle: "medium",
     timeZone: "Asia/Ho_Chi_Minh",
 });
 
@@ -15,11 +14,12 @@ function appendText(parent, tag, value) {
     parent.append(element);
 }
 
-function addDate(item, label, value) {
+function addDate(item, label, value, sourceTime = "") {
     if (!value) return;
     const date = new Date(value);
     if (!Number.isNaN(date.getTime())) {
-        appendText(item, "p", label + " " + vietnamTime.format(date));
+        const suffix = sourceTime ? " · " + sourceTime : "";
+        appendText(item, "p", label + " " + vietnamDate.format(date) + suffix);
     }
 }
 
@@ -78,21 +78,24 @@ function eventCard(event) {
     if (event.participation_benefits) {
         appendText(item, "p", event.participation_benefits);
     }
-    addDate(item, "Bắt đầu", event.event_starts_at);
+    addDate(item, "Ngày diễn ra", event.event_starts_at, event.event_time_text);
     addDate(item, "Hạn đăng ký", event.registration_ends_at);
 
     const deadline = Date.parse(event.registration_ends_at);
-    if (Number.isFinite(deadline) && deadline <= Date.now()) {
+    const registrationClosed = Number.isFinite(deadline) && deadline <= Date.now();
+    if (registrationClosed) {
         appendText(item, "p", "Đã hết hạn đăng ký theo nguồn.");
     }
 
     const links = document.createElement("div");
     links.className = "event-links";
-    addLink(links, "Mở form đăng ký", event.registration_url, "registration-link");
-    addLink(links, "Xem thể lệ", event.rules_url);
-    if (!event.registration_url) {
-        addLink(links, "Xem đăng ký trên Youth HCMUTE", event.source_event_url);
+    if (!registrationClosed) {
+        addLink(links, "Mở form đăng ký", event.registration_url, "registration-link");
+        if (!event.registration_url) {
+            addLink(links, "Xem đăng ký trên Youth HCMUTE", event.source_event_url);
+        }
     }
+    addLink(links, "Xem thể lệ", event.rules_url);
     addLink(links, "Xem thông báo", event.announcement_url);
     if (links.childElementCount) item.append(links);
 

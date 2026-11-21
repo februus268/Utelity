@@ -26,6 +26,7 @@ class Event:
     cover_image_url: str | None = None
     rules_url: str | None = None
     registration_url: str | None = None
+    event_time_text: str | None = None
 
     @property
     def identity(self) -> tuple[str, str]:
@@ -82,6 +83,18 @@ def _event_links(description: str | None) -> tuple[str | None, str | None]:
     return rules_url, registration_url
 
 
+def _explicit_event_time(description: str | None) -> str | None:
+    if not description:
+        return None
+
+    clock = r"(?:[01]?\d|2[0-3])(?:[gGhH:][0-5]\d|[gGhH](?!\d))"
+    for match in re.finditer(r"(?im)^[^\w\r\n]*thời gian[ \t]*:[ \t]*([^\r\n]+)", description):
+        time = re.search(rf"(?<!\w){clock}(?:[ \t]*(?:[-–—]|đến|tới)[ \t]*{clock})?(?!\w)", match[1], re.I)
+        if time:
+            return time[0]
+    return None
+
+
 def normalize_event(record: dict) -> Event:
     event_id = _optional_text(record.get("id"))
     title = _optional_text(record.get("tenChuongTrinh"))
@@ -91,7 +104,8 @@ def normalize_event(record: dict) -> Event:
     approved = record.get("daDuyet") is True
     active = record.get("trangThai") is True
     evidence = _optional_text(record.get("quyenLoiThamGia"))
-    rules_url, registration_url = _event_links(_optional_text(record.get("moTa")))
+    description = _optional_text(record.get("moTa"))
+    rules_url, registration_url = _event_links(description)
     cover_id = _optional_text(record.get("anhBia"))
     cover_image_url = None
     if cover_id and re.fullmatch(r"[0-9a-fA-F]{24}", cover_id):
@@ -118,6 +132,7 @@ def normalize_event(record: dict) -> Event:
         cover_image_url=cover_image_url,
         rules_url=rules_url,
         registration_url=registration_url,
+        event_time_text=_explicit_event_time(description),
     )
 
 
@@ -148,7 +163,7 @@ def fetch_pages(*, starts_at_desc: bool = False) -> Iterator[dict]:
     for index in range(20):
         params = urlencode({
             "page": index,
-            "size": 50,
+            "size": 10 if starts_at_desc else 50,
             "search": "",
             "sort": "desc" if starts_at_desc else "",
             "column": "thoiGianDienRa.thoiGianBatDau" if starts_at_desc else "",
@@ -166,7 +181,7 @@ def fetch_pages(*, starts_at_desc: bool = False) -> Iterator[dict]:
         if page.get("number", index) != index:
             raise ValueError("Youth HCMUTE returned an unexpected page number.")
         total_pages = page.get("totalPages")
-        if type(total_pages) is not int or not 0 <= total_pages <= 20:
+        if type(total_pages) is not int or total_pages < 0 or (not starts_at_desc and total_pages > 20):
             raise ValueError("Youth HCMUTE returned an unsupported page count (limit: 20).")
 
         yield page

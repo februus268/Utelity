@@ -51,6 +51,12 @@ class YouthHcmuteTest(unittest.TestCase):
         self.assertEqual(event.registration_url, "https://forms.gle/test")
         self.assertIsNone(normalize_event(self.drl).registration_url)
 
+    def test_only_exposes_a_clock_written_on_the_event_time_line(self):
+        with_time = {**self.drl, "moTa": "- Thời gian: Từ 07g30 đến 11g30, ngày 22/11/2026."}
+        self.assertEqual(normalize_event(with_time).event_time_text, "07g30 đến 11g30")
+        date_only = {**self.drl, "moTa": "Thời gian: 22/11/2026\nThời gian đăng ký: đến 23:59"}
+        self.assertIsNone(normalize_event(date_only).event_time_text)
+
     def test_offset_conversion_and_null_dates(self):
         event = normalize_event(self.drl)
         self.assertEqual(
