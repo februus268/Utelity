@@ -4,6 +4,8 @@
 **Evidence:** Project owner's Chrome DevTools screenshots and a page-0 JSON response captured on 2026-11-21. This document distinguishes observed behavior from assumptions.  
 **Primary source:** https://youth.hcmute.edu.vn/
 
+> The DRL-only publication proposal below records the UTL-004 design. See the [current publication policy](../product/requirements.md) for the MVP event feed.
+
 ## 1. Observed HTTP contract
 
 | Field | Observed value |
