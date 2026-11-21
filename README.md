@@ -25,9 +25,10 @@
 
 ## Cài thử trên Edge
 
-1. Lấy thư mục `extension/` từ bản mã nguồn Utelity bạn có quyền truy cập.
-2. Mở `edge://extensions`, bật **Developer mode** rồi chọn **Load unpacked**.
-3. Chọn thư mục `extension/` chứa `manifest.json` và mở Utelity từ menu tiện ích.
+1. Mở [GitHub Releases](https://github.com/februus268/Utelity/releases), chọn bản muốn thử, chẳng hạn [Utelity 0.2.1 Beta](https://github.com/februus268/Utelity/releases/tag/v0.2.1-beta).
+2. Trong **Assets**, tải file ZIP Utelity đính kèm (ví dụ `Utelity-0.2.1-beta-39e5a29.zip`) và giải nén.
+3. Mở `edge://extensions`, bật **Developer mode** rồi chọn **Load unpacked**.
+4. Chọn thư mục vừa giải nén chứa `manifest.json`, rồi mở Utelity từ menu tiện ích.
 
 Popup mặc định gọi [API công khai trên Render](https://utelity.onrender.com/events). Người dùng thử không cần cài Python hay cấu hình Neon. Nếu API trả danh sách rỗng, popup sẽ hiện trạng thái chưa có sự kiện.
 
