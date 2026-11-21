@@ -39,6 +39,18 @@ class YouthHcmuteTest(unittest.TestCase):
         self.assertIsNone(normalize_event(self.drl).cover_image_url)
         self.assertIsNone(normalize_event({**self.drl, "anhBia": "../../invalid"}).cover_image_url)
 
+    def test_extracts_labeled_rules_and_registration_urls(self):
+        description = (
+            "📌 THỂ LỆ CUỘC THI VÀ CÁCH THỨC ĐĂNG KÝ\n"
+            "- Thể lệ cuộc thi: https://example.org/rules\n"
+            "- Form đăng ký tại:\nhttps://forms.gle/test.\n"
+            "Liên hệ: https://example.org/contact"
+        )
+        event = normalize_event({**self.drl, "moTa": description})
+        self.assertEqual(event.rules_url, "https://example.org/rules")
+        self.assertEqual(event.registration_url, "https://forms.gle/test")
+        self.assertIsNone(normalize_event(self.drl).registration_url)
+
     def test_offset_conversion_and_null_dates(self):
         event = normalize_event(self.drl)
         self.assertEqual(

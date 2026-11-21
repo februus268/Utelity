@@ -58,6 +58,19 @@ async function loadCover(item, value) {
     }
 }
 
+function addLink(parent, label, value, className = "") {
+    if (!value) return;
+    const url = URL.parse(value);
+    if (!url || !["https:", "http:"].includes(url.protocol) || url.username || url.password) return;
+    const link = document.createElement("a");
+    link.className = className;
+    link.href = url.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = label;
+    parent.append(link);
+}
+
 function eventCard(event) {
     const item = document.createElement("li");
     item.className = "event";
@@ -68,17 +81,20 @@ function eventCard(event) {
     addDate(item, "Bắt đầu", event.event_starts_at);
     addDate(item, "Hạn đăng ký", event.registration_ends_at);
 
-    if (event.announcement_url) {
-        const url = URL.parse(event.announcement_url);
-        if (url && ["https:", "http:"].includes(url.protocol)) {
-            const link = document.createElement("a");
-            link.href = url.href;
-            link.target = "_blank";
-            link.rel = "noopener noreferrer";
-            link.textContent = "Xem thông báo";
-            item.append(link);
-        }
+    const deadline = Date.parse(event.registration_ends_at);
+    if (Number.isFinite(deadline) && deadline <= Date.now()) {
+        appendText(item, "p", "Đã hết hạn đăng ký theo nguồn.");
     }
+
+    const links = document.createElement("div");
+    links.className = "event-links";
+    addLink(links, "Mở form đăng ký", event.registration_url, "registration-link");
+    addLink(links, "Xem thể lệ", event.rules_url);
+    if (!event.registration_url) {
+        addLink(links, "Xem đăng ký trên Youth HCMUTE", event.source_event_url);
+    }
+    addLink(links, "Xem thông báo", event.announcement_url);
+    if (links.childElementCount) item.append(links);
 
     if (event.cover_image_url) loadCover(item, event.cover_image_url);
     return item;

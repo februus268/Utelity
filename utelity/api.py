@@ -3,6 +3,7 @@
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException
 
@@ -25,6 +26,9 @@ class PublicEvent:
     event_ends_at: datetime | None
     participation_benefits: str | None
     cover_image_url: str | None
+    rules_url: str | None
+    registration_url: str | None
+    source_event_url: str
 
 
 @app.get("/events", response_model=list[PublicEvent])
@@ -48,6 +52,9 @@ def get_events() -> list[PublicEvent]:
             event_ends_at=event.event_ends_at,
             participation_benefits=event.benefit_evidence,
             cover_image_url=event.cover_image_url,
+            rules_url=event.rules_url,
+            registration_url=event.registration_url,
+            source_event_url="https://youth.hcmute.edu.vn/?" + urlencode({"ct": event.source_event_id}),
         )
         for event in events
     ]

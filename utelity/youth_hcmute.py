@@ -5,7 +5,7 @@ import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, urlopen
 
 
@@ -24,6 +24,8 @@ class Event:
     event_ends_at: datetime | None
     source_updated_at: datetime | None
     cover_image_url: str | None = None
+    rules_url: str | None = None
+    registration_url: str | None = None
 
     @property
     def identity(self) -> tuple[str, str]:
@@ -54,6 +56,32 @@ def _window(record: dict, field: str) -> tuple[datetime | None, datetime | None]
     return _utc(window.get("thoiGianBatDau")), _utc(window.get("thoiGianKetThuc"))
 
 
+def _event_links(description: str | None) -> tuple[str | None, str | None]:
+    if not description:
+        return None, None
+
+    rules_url = registration_url = None
+    for match in re.finditer(
+        r"(?im)^[^\w\r\n]*(thể lệ|(?:form|link|đường dẫn) đăng ký|"
+        r"đăng ký(?: tham gia)?|cách thức đăng ký)\b[^:\r\n]*:[ \t]*(?:\r?\n[ \t]*)?"
+        r"(https?://[^\s<>]+)",
+        description,
+    ):
+        label, raw_url = match.groups()
+        url = raw_url.rstrip(".,;!?)]*")
+        try:
+            parsed = urlsplit(url)
+            if not parsed.hostname or parsed.username is not None:
+                continue
+        except ValueError:
+            continue
+        if label.casefold() == "thể lệ":
+            rules_url = rules_url or url
+        else:
+            registration_url = registration_url or url
+    return rules_url, registration_url
+
+
 def normalize_event(record: dict) -> Event:
     event_id = _optional_text(record.get("id"))
     title = _optional_text(record.get("tenChuongTrinh"))
@@ -63,6 +91,7 @@ def normalize_event(record: dict) -> Event:
     approved = record.get("daDuyet") is True
     active = record.get("trangThai") is True
     evidence = _optional_text(record.get("quyenLoiThamGia"))
+    rules_url, registration_url = _event_links(_optional_text(record.get("moTa")))
     cover_id = _optional_text(record.get("anhBia"))
     cover_image_url = None
     if cover_id and re.fullmatch(r"[0-9a-fA-F]{24}", cover_id):
@@ -87,6 +116,8 @@ def normalize_event(record: dict) -> Event:
         event_ends_at=event_end,
         source_updated_at=updated_at,
         cover_image_url=cover_image_url,
+        rules_url=rules_url,
+        registration_url=registration_url,
     )
 
 
