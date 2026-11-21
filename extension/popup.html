@@ -10,14 +10,24 @@
 <body>
   <main>
     <header class="heading">
-      <div>
-        <p class="brand">Utelity</p>
-        <h1>Sự kiện sinh viên</h1>
+      <div class="heading-bar">
+        <div class="heading-identity">
+          <img class="heading-icon" src="icons/icon48.png" alt="" width="26" height="26">
+          <span class="brand">Utelity</span>
+        </div>
+        <button id="refresh" type="button"><span class="refresh-icon" aria-hidden="true">↻</span>Tải lại</button>
       </div>
-      <button id="refresh" type="button">Tải lại</button>
+      <h1>Sự kiện sinh viên</h1>
     </header>
+    <div class="feed-tools">
+      <div id="filters" class="filters" role="group" aria-label="Lọc sự kiện" hidden>
+        <button type="button" data-filter="all" aria-pressed="true">Tất cả</button>
+        <button type="button" data-filter="open" aria-pressed="false">Đang mở đăng ký</button>
+      </div>
+      <p id="freshness" class="freshness" role="status" hidden></p>
+    </div>
     <p id="status" class="status" role="status">Đang tải sự kiện…</p>
-    <ul id="events" class="events" aria-label="Danh sách sự kiện" hidden></ul>
+    <div id="events" class="events" aria-label="Danh sách sự kiện" hidden></div>
   </main>
 </body>
 </html>
