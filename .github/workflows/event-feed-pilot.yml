@@ -1,0 +1,42 @@
+name: Event feed pilot
+
+on:
+  push:
+    branches: [dev]
+    paths:
+      - .github/workflows/event-feed-pilot.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: event-feed-pilot
+  cancel-in-progress: false
+
+jobs:
+  smoke-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r requirements.txt playwright==1.65.2
+      - run: python -m playwright install --with-deps chromium
+      - name: Try the two public fanpages
+        run: |
+          python -m tools.scraper.scraper --page https://www.facebook.com/DoanHoiITUTE/ --page https://www.facebook.com/FCE.Media/ --state "$RUNNER_TEMP/events.sqlite3" --output "$RUNNER_TEMP/scrape-report.json"
+          python -c 'import json,sys; report=json.load(open(sys.argv[1])); print(json.dumps(report["sources"], ensure_ascii=False)); assert len(report["sources"]) == 2 and all(source["status"] == "ok" for source in report["sources"])' "$RUNNER_TEMP/scrape-report.json"
+      - name: Generate the public event feed
+        env:
+          UTELITY_SCRAPER_DB: ${{ runner.temp }}/events.sqlite3
+        run: python -m tools.scraper.export_feed "$RUNNER_TEMP/events.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: event-feed-pilot
+          path: |
+            ${{ runner.temp }}/scrape-report.json
+            ${{ runner.temp }}/events.json

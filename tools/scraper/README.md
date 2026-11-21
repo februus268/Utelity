@@ -26,3 +26,10 @@ python -m unittest -v
 - `timeline_unavailable` nghĩa là Facebook chưa cung cấp bài kèm ngày đăng qua timeline công khai. Nếu timeline đọc được nhưng hôm nay chưa có bài thì trạng thái là `ok` với 0 bài.
 
 Scraper chạy độc lập với popup. Chu kỳ 30 phút là tần suất dự kiến cho tiến trình chạy nền. Để thử trong API, đặt biến môi trường `UTELITY_SCRAPER_DB` thành đường dẫn SQLite mà scraper ghi qua `--state`. API đọc và dọn bản ghi hết hạn trong file đó, ưu tiên Youth nếu trùng URL bài hoặc trùng tiêu đề chuẩn hóa và ngày diễn ra. Popup đọc cùng endpoint `/events`. Khi triển khai, tiến trình scraper và API cần cùng truy cập file SQLite trên ổ lưu trữ lâu dài. Git bỏ qua SQLite và `posts.json`.
+
+
+## Thử đường đọc nhanh
+
+Workflow `Event feed pilot` thử Đoàn–Hội CNTT và FCE.Media trên runner Linux. Mỗi nguồn cần trả trạng thái `ok`; một nguồn có thể đọc được timeline nhưng chưa có bài hôm nay. Báo cáo và bản JSON nằm trong artifact `event-feed-pilot`. Lượt thử chưa có lịch chạy và chưa ghi vào Cloudflare.
+
+Worker trong `event-feed-worker.mjs` đọc khóa `public-events` từ KV binding `EVENT_FEED` và trả JSON ở `GET /events`. Khi thử một lần, tải artifact `events.json` lên đúng khóa đó. JSON chứa `generated_at` và danh sách `events`; popup cần hỗ trợ định dạng này và được cấp quyền cho URL Worker trước khi chuyển sang đường đọc mới.
