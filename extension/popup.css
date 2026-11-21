@@ -21,14 +21,13 @@ main { display: flex; flex-direction: column; max-height: 600px; }
   color: #f8fbff;
   animation: enter 260ms var(--ease) both;
 }
-.heading-bar, .heading-identity {
+.heading-bar, .heading-identity, .heading-controls {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 .heading-bar { justify-content: space-between; }
-.heading-icon { border-radius: 6px; }
-.brand { color: var(--lime); font-size: 14px; font-weight: 700; }
+.brand-wordmark { display: block; width: 108px; height: auto; }
 .heading h1 { margin: 18px 0 0; font-size: 30px; line-height: 1.1; letter-spacing: -.045em; }
 
 button {
@@ -43,7 +42,7 @@ button {
 }
 button:active { transform: scale(.97); }
 :focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
-#refresh {
+#refresh, #language {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -51,7 +50,7 @@ button:active { transform: scale(.97); }
   color: inherit;
   background: transparent;
 }
-#refresh:hover:enabled { background: #21477f; transform: translateY(-1px); }
+#refresh:hover:enabled, #language:hover { background: #21477f; transform: translateY(-1px); }
 #refresh:disabled { cursor: wait; opacity: .75; }
 .refresh-icon { display: inline-grid; width: 16px; place-items: center; font-size: 18px; }
 #refresh:disabled .refresh-icon { animation: spin 900ms linear 5; }
@@ -121,5 +120,5 @@ button:active { transform: scale(.97); }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
-  .event:hover, .event:focus-within, button:active, #refresh:hover:enabled { transform: none; }
+  .event:hover, .event:focus-within, button:active, #refresh:hover:enabled, #language:hover { transform: none; }
 }

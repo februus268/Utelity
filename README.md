@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="extension/icons/icon128.png" width="72" height="72" alt="Logo Utelity">
+  <img src="extension/icons/wordmark.png" width="180" height="54" alt="Logo Utelity">
 </p>
 
 <h1 align="center">Utelity</h1>
