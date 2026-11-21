@@ -102,13 +102,19 @@ def normalize_pages(pages: Iterable[dict]) -> dict[tuple[str, str], Event]:
     return events
 
 
-def fetch_pages() -> Iterator[dict]:
+def fetch_pages(*, starts_at_desc: bool = False) -> Iterator[dict]:
     """Read a bounded set of public Youth HCMUTE pages for one catalog snapshot."""
     endpoint = "https://api.hcmute.edu.vn:8443/youth-hcmute/rest/chuong-trinh/paging"
     body = json.dumps({"search": "", "nguoiTao": ""}).encode("utf-8")
 
     for index in range(20):
-        params = urlencode({"page": index, "size": 50, "search": "", "sort": "", "column": ""})
+        params = urlencode({
+            "page": index,
+            "size": 50,
+            "search": "",
+            "sort": "desc" if starts_at_desc else "",
+            "column": "thoiGianDienRa.thoiGianBatDau" if starts_at_desc else "",
+        })
         request = Request(
             f"{endpoint}?{params}",
             data=body,
@@ -130,3 +136,32 @@ def fetch_pages() -> Iterator[dict]:
         if page.get("last") is True or index + 1 >= total_pages:
             return
     raise ValueError("Youth HCMUTE pagination exceeded the 20-page preview limit.")
+
+
+def fetch_upcoming_events(now: datetime) -> list[Event]:
+    """Scan newest start times first, stopping when the remaining events have started."""
+    pages = []
+    previous = None
+    exhausted_upcoming = False
+    for page in fetch_pages(starts_at_desc=True):
+        pages.append(page)
+        starts = (_window(row, "thoiGianDienRa")[0] for row in page["content"])
+        for start in starts:
+            if start is None:
+                continue
+            if previous is not None and start > previous:
+                raise ValueError("Youth HCMUTE returned dates out of descending order.")
+            previous = start
+            if start <= now:
+                exhausted_upcoming = True
+        if exhausted_upcoming:
+            break
+
+    return sorted(
+        (
+            event for event in normalize_pages(pages).values()
+            if event.approved and event.active
+            and event.event_starts_at is not None and event.event_starts_at > now
+        ),
+        key=lambda event: (event.event_starts_at, event.source_event_id),
+    )

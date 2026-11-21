@@ -1,19 +1,13 @@
 """Read-only HTTP API for events students can see."""
 
 import logging
-import os
 from dataclasses import dataclass
-from datetime import datetime
-from pathlib import Path
+from datetime import datetime, timezone
 
-import psycopg
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 
-from .event_store import list_public_events
+from .youth_hcmute import fetch_upcoming_events
 
-
-load_dotenv(Path(__file__).with_name(".env"), override=False)
 
 app = FastAPI(title="Utelity API")
 logger = logging.getLogger("uvicorn.error")
@@ -33,20 +27,25 @@ class PublicEvent:
 
 
 @app.get("/events", response_model=list[PublicEvent])
-def get_events():
-    """List upcoming, active events that the source has approved."""
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
-        logger.error("Event database is unavailable: DATABASE_URL is missing.")
-        raise HTTPException(status_code=503, detail="Event database is unavailable.")
-
+def get_events() -> list[PublicEvent]:
+    """Fetch upcoming, active events directly from Youth HCMUTE."""
     try:
-        with psycopg.connect(database_url, connect_timeout=5) as connection:
-            return list_public_events(connection)
-    except psycopg.Error as error:
-        logger.error(
-            "Event database request failed (%s; SQLSTATE=%s).",
-            type(error).__name__,
-            error.sqlstate or "unavailable",
+        events = fetch_upcoming_events(datetime.now(timezone.utc))
+    except (OSError, ValueError) as error:
+        logger.error("Youth HCMUTE event request failed (%s).", type(error).__name__)
+        raise HTTPException(status_code=503, detail="Event source is unavailable.") from None
+
+    return [
+        PublicEvent(
+            source=event.source,
+            source_event_id=event.source_event_id,
+            title=event.title,
+            announcement_url=event.announcement_url,
+            registration_starts_at=event.registration_starts_at,
+            registration_ends_at=event.registration_ends_at,
+            event_starts_at=event.event_starts_at,
+            event_ends_at=event.event_ends_at,
+            participation_benefits=event.benefit_evidence,
         )
-        raise HTTPException(status_code=503, detail="Event database is unavailable.") from None
+        for event in events
+    ]
