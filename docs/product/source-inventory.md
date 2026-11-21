@@ -1,4 +1,4 @@
-# DRL Source Inventory
+# Event Source Inventory
 
 ## Strategy: Single Source First
 
@@ -22,7 +22,7 @@ These records were present in a single page-0 response shared by the project own
 | FAE Unity Camp — Season 3 (2026) | `6afd63d819161008475e1eb2` | `quyenLoiThamGia: "Điểm rèn luyện"` | `daDuyet: true` | https://www.facebook.com/share/p/19uqdTzHj3/ |
 | AI in Economics 2026 | `6af1a97519161008475e1e41` | `quyenLoiThamGia: "Điểm rèn luyện"`; description explicitly mentions DRL credit | `daDuyet: true` | https://www.facebook.com/share/p/19nX661VTB/ |
 
-**Counterexample:** The 2026 blood-donation support event (`6af459ec19161008475e1e47`) has `hoatDong.tinhDiem: true` but `quyenLoiThamGia: "Điểm CTXH"`. CTXH must not be interpreted as confirmed DRL eligibility.
+**CTXH example:** The 2026 blood-donation support event (`6af459ec19161008475e1e47`) has `hoatDong.tinhDiem: true` but `quyenLoiThamGia: "Điểm CTXH"`. CTXH must not be interpreted as confirmed DRL eligibility.
 
 **Verification boundary:** The JSON was captured from the portal interface, not independently checked against each linked Facebook post. For MVP, explicit portal event benefits are candidate evidence subject to validation. Preserve exact evidence and source identifiers; never infer a numeric score.
 
@@ -48,7 +48,7 @@ These 13 candidate URLs were collected by the project owner but have not been in
 
 ## Publication and future-source rules
 
-1. Publish only approved, active individual events with **explicit DRL evidence**; a source's general reputation is not enough.
+1. Display approved, active events with any participation benefit, including DRL, CTXH, or unspecified benefits.
 2. Preserve source event ID, original content/benefit excerpt, observation timestamp and announcement link when available.
 3. Never equate `tinhDiem: true`, a certificate, or CTXH credit with DRL.
 4. Missing numeric DRL points are acceptable. Do not invent them.

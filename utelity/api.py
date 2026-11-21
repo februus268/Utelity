@@ -27,11 +27,12 @@ class PublicEvent:
     registration_ends_at: datetime | None
     event_starts_at: datetime | None
     event_ends_at: datetime | None
+    participation_benefits: str | None
 
 
 @app.get("/events", response_model=list[PublicEvent])
 def get_events():
-    """List the approved, active events with confirmed DRL eligibility."""
+    """List active events that the source has approved."""
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
         raise HTTPException(status_code=503, detail="Event database is unavailable.")

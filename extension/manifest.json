@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Utelity",
+  "version": "0.1.0",
+  "description": "Xem sự kiện Youth HCMUTE trong trình duyệt.",
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Xem sự kiện Utelity"
+  },
+  "host_permissions": ["http://127.0.0.1/*"]
+}

@@ -3,7 +3,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
-from utelity.youth_hcmute import ReviewStatus, normalize_event, normalize_pages
+from utelity.youth_hcmute import normalize_event, normalize_pages
 
 
 class YouthHcmuteTest(unittest.TestCase):
@@ -14,26 +14,20 @@ class YouthHcmuteTest(unittest.TestCase):
         cls.events = normalize_pages(cls.pages)
         cls.drl = cls.pages[0]["content"][0]
 
-    def test_explicit_drl_still_requires_manual_review(self):
+    def test_preserves_source_benefits(self):
         event = normalize_event(self.drl)
-        self.assertEqual(event.review_status, ReviewStatus.NEEDS_REVIEW)
         self.assertEqual(event.identity, ("youth_hcmute", "demo-drl"))
         self.assertEqual(event.benefit_evidence, self.drl["quyenLoiThamGia"].strip())
+        self.assertEqual(
+            self.events[("youth_hcmute", "demo-ctxh")].benefit_evidence, "Điểm CTXH"
+        )
+        self.assertIsNone(self.events[("youth_hcmute", "demo-missing")].benefit_evidence)
 
-    def test_unsafe_or_insufficient_evidence(self):
-        expected = {
-            "demo-ctxh": ReviewStatus.REJECTED,
-            "demo-missing": ReviewStatus.NEEDS_REVIEW,
-            "demo-ambiguous": ReviewStatus.NEEDS_REVIEW,
-            "demo-pending": ReviewStatus.REJECTED,
-        }
-        for event_id, status in expected.items():
-            with self.subTest(event_id=event_id):
-                self.assertEqual(self.events[("youth_hcmute", event_id)].review_status, status)
-
-    def test_inactive_event_is_rejected(self):
+    def test_preserves_source_approval_and_activity(self):
+        self.assertFalse(self.events[("youth_hcmute", "demo-pending")].approved)
         event = normalize_event({**self.drl, "trangThai": False})
-        self.assertEqual(event.review_status, ReviewStatus.REJECTED)
+        self.assertTrue(event.approved)
+        self.assertFalse(event.active)
 
     def test_offset_conversion_and_null_dates(self):
         event = normalize_event(self.drl)

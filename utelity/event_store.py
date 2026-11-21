@@ -40,8 +40,7 @@ WHERE stored.source_updated_at IS NULL
 def upsert_events(connection, events: Iterable[Event]) -> None:
     """Write source fields using the caller's transaction.
 
-    New rows use the database's review default. On updates, the database
-    trigger handles changes to benefit evidence.
+    Review metadata is independent of source imports.
     """
     with connection.cursor() as cursor:
         cursor.executemany(UPSERT_EVENT, (asdict(event) for event in events))
@@ -56,9 +55,10 @@ def list_public_events(connection) -> list[dict[str, object]]:
             """
             SELECT source, source_event_id, title, announcement_url,
                    registration_starts_at, registration_ends_at,
-                   event_starts_at, event_ends_at
+                   event_starts_at, event_ends_at,
+                   benefit_evidence AS participation_benefits
             FROM public.events
-            WHERE approved AND active AND review_status = 'verified'
+            WHERE approved AND active
             ORDER BY event_starts_at NULLS LAST, source, source_event_id
             """
         )

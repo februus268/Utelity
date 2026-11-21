@@ -1,16 +1,8 @@
 """Normalize saved Youth HCMUTE event pages for the Utelity prototype."""
 
-import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from enum import Enum
-
-
-class ReviewStatus(str, Enum):
-    VERIFIED = "verified"
-    NEEDS_REVIEW = "needs_review"
-    REJECTED = "rejected"
 
 
 @dataclass(frozen=True)
@@ -20,7 +12,6 @@ class Event:
     title: str
     approved: bool
     active: bool
-    review_status: ReviewStatus
     benefit_evidence: str | None
     announcement_url: str | None
     registration_starts_at: datetime | None
@@ -58,18 +49,6 @@ def _window(record: dict, field: str) -> tuple[datetime | None, datetime | None]
     return _utc(window.get("thoiGianBatDau")), _utc(window.get("thoiGianKetThuc"))
 
 
-def _review_status(approved: bool, active: bool, evidence: str | None) -> ReviewStatus:
-    if not approved or not active:
-        return ReviewStatus.REJECTED
-    if evidence is None:
-        return ReviewStatus.NEEDS_REVIEW
-
-    normalized = " ".join(unicodedata.normalize("NFC", evidence).casefold().split())
-    if "điểm rèn luyện" in normalized or "đrl" in normalized:
-        return ReviewStatus.NEEDS_REVIEW
-    return ReviewStatus.REJECTED
-
-
 def normalize_event(record: dict) -> Event:
     event_id = _optional_text(record.get("id"))
     title = _optional_text(record.get("tenChuongTrinh"))
@@ -91,7 +70,6 @@ def normalize_event(record: dict) -> Event:
         title=title,
         approved=approved,
         active=active,
-        review_status=_review_status(approved, active, evidence),
         benefit_evidence=evidence,
         announcement_url=_optional_text(record.get("linkTruyenThong")),
         registration_starts_at=registration_start,
