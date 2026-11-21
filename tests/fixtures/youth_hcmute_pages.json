@@ -1,0 +1,72 @@
+[
+  {
+    "content": [
+      {
+        "id": "demo-drl",
+        "tenChuongTrinh": "Synthetic campus workshop",
+        "daDuyet": true,
+        "trangThai": true,
+        "quyenLoiThamGia": " ĐIỂM   RÈN LUYỆN ",
+        "thoiGianDangKy": {
+          "thoiGianBatDau": "2026-11-21T09:00:00+07:00",
+          "thoiGianKetThuc": null
+        },
+        "thoiGianDienRa": null,
+        "lastModifiedDate": "2026-11-21T03:00:00Z"
+      },
+      {
+        "id": "demo-ctxh",
+        "tenChuongTrinh": "Synthetic volunteer event",
+        "daDuyet": true,
+        "trangThai": true,
+        "quyenLoiThamGia": "Điểm CTXH",
+        "hoatDong": {
+          "tinhDiem": true
+        }
+      },
+      {
+        "id": "demo-missing",
+        "tenChuongTrinh": "Synthetic event without benefits",
+        "daDuyet": true,
+        "trangThai": true,
+        "hoatDong": {
+          "tinhDiem": true
+        }
+      },
+      {
+        "id": "demo-ambiguous",
+        "tenChuongTrinh": "Synthetic event with a negative statement",
+        "daDuyet": true,
+        "trangThai": true,
+        "quyenLoiThamGia": "Không có điểm rèn luyện"
+      },
+      {
+        "id": "demo-pending",
+        "tenChuongTrinh": "Synthetic pending event",
+        "daDuyet": false,
+        "trangThai": true,
+        "quyenLoiThamGia": "Điểm rèn luyện"
+      }
+    ],
+    "number": 0,
+    "last": false
+  },
+  {
+    "content": [
+      {
+        "id": "demo-drl",
+        "tenChuongTrinh": "Synthetic workshop, rescheduled",
+        "daDuyet": true,
+        "trangThai": true,
+        "quyenLoiThamGia": "Điểm rèn luyện",
+        "thoiGianDangKy": {
+          "thoiGianBatDau": "2026-11-22T09:00:00+07:00",
+          "thoiGianKetThuc": null
+        },
+        "lastModifiedDate": "2026-11-21T04:00:00Z"
+      }
+    ],
+    "number": 1,
+    "last": true
+  }
+]

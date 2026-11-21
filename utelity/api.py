@@ -1,0 +1,43 @@
+"""Read-only HTTP API for events students can see."""
+
+import os
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+import psycopg
+from dotenv import load_dotenv
+from fastapi import FastAPI, HTTPException
+
+from .event_store import list_public_events
+
+
+load_dotenv(Path(__file__).with_name(".env"), override=False)
+
+app = FastAPI(title="Utelity API")
+
+
+@dataclass
+class PublicEvent:
+    source: str
+    source_event_id: str
+    title: str
+    announcement_url: str | None
+    registration_starts_at: datetime | None
+    registration_ends_at: datetime | None
+    event_starts_at: datetime | None
+    event_ends_at: datetime | None
+
+
+@app.get("/events", response_model=list[PublicEvent])
+def get_events():
+    """List the approved, active events with confirmed DRL eligibility."""
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise HTTPException(status_code=503, detail="Event database is unavailable.")
+
+    try:
+        with psycopg.connect(database_url, connect_timeout=5) as connection:
+            return list_public_events(connection)
+    except psycopg.Error:
+        raise HTTPException(status_code=503, detail="Event database is unavailable.") from None
