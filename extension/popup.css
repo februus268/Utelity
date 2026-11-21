@@ -103,3 +103,29 @@ a:focus-visible {
 .event a {
   color: #205d46;
 }
+
+.event-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  background: #f2f7f4;
+  object-fit: contain;
+}
+
+.event-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin-top: 7px;
+}
+
+.event .registration-link {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #205d46;
+  color: #fff;
+  text-decoration: none;
+}

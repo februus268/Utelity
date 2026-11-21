@@ -29,6 +29,34 @@ class YouthHcmuteTest(unittest.TestCase):
         self.assertTrue(event.approved)
         self.assertFalse(event.active)
 
+    def test_cover_uses_the_source_file_id(self):
+        cover_id = "6afe743119161008475e1ebd"
+        event = normalize_event({**self.drl, "anhBia": cover_id})
+        self.assertEqual(
+            event.cover_image_url,
+            f"https://api.hcmute.edu.vn:8443/zuul/youth-hcmute/rest/file/view/{cover_id}",
+        )
+        self.assertIsNone(normalize_event(self.drl).cover_image_url)
+        self.assertIsNone(normalize_event({**self.drl, "anhBia": "../../invalid"}).cover_image_url)
+
+    def test_extracts_labeled_rules_and_registration_urls(self):
+        description = (
+            "📌 THỂ LỆ CUỘC THI VÀ CÁCH THỨC ĐĂNG KÝ\n"
+            "- Thể lệ cuộc thi: https://example.org/rules\n"
+            "- Form đăng ký tại:\nhttps://forms.gle/test.\n"
+            "Liên hệ: https://example.org/contact"
+        )
+        event = normalize_event({**self.drl, "moTa": description})
+        self.assertEqual(event.rules_url, "https://example.org/rules")
+        self.assertEqual(event.registration_url, "https://forms.gle/test")
+        self.assertIsNone(normalize_event(self.drl).registration_url)
+
+    def test_only_exposes_a_clock_written_on_the_event_time_line(self):
+        with_time = {**self.drl, "moTa": "- Thời gian: Từ 07g30 đến 11g30, ngày 22/11/2026."}
+        self.assertEqual(normalize_event(with_time).event_time_text, "07g30 đến 11g30")
+        date_only = {**self.drl, "moTa": "Thời gian: 22/11/2026\nThời gian đăng ký: đến 23:59"}
+        self.assertIsNone(normalize_event(date_only).event_time_text)
+
     def test_offset_conversion_and_null_dates(self):
         event = normalize_event(self.drl)
         self.assertEqual(
