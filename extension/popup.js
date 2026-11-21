@@ -122,7 +122,7 @@ function eventCard(event, status) {
     }
     addDate(body, copy.eventDate, event.event_starts_at, event.event_time_text);
     if (status === "soon") addDate(body, copy.opens, event.registration_starts_at);
-    addDate(body, copy.deadline, event.registration_ends_at);
+    addDate(body, copy.deadline, event.registration_ends_at, event.registration_time_text);
 
     const links = document.createElement("div");
     links.className = "event-links";
@@ -212,7 +212,10 @@ function renderCurrentView() {
     }
 
     const now = Date.now();
-    const events = savedSnapshot.events.filter(event => Date.parse(event.event_starts_at) > now);
+    const events = savedSnapshot.events.filter(event => {
+        const cutoff = event.source === "facebook" ? event.expires_at : event.event_starts_at;
+        return Date.parse(cutoff) > now;
+    });
     eventList.replaceChildren();
     filters.hidden = !events.length;
     eventList.hidden = !events.length;
@@ -261,12 +264,25 @@ async function fetchEvents(signal) {
         const gatewayUnavailable = [502, 503, 504].includes(response.status)
             && !contentType.includes("application/json");
         if (!wakingUp && !gatewayUnavailable) throw new Error("Events request failed");
-        await new Promise(resolve => setTimeout(resolve, 3000));
         signal.throwIfAborted();
+        await new Promise((resolve, reject) => {
+            const retry = setTimeout(() => {
+                signal.removeEventListener("abort", cancelRetry);
+                resolve();
+            }, 3000);
+
+            function cancelRetry() {
+                clearTimeout(retry);
+                reject(signal.reason);
+            }
+
+            signal.addEventListener("abort", cancelRetry, { once: true });
+        });
     }
 }
 
 async function loadEvents() {
+    const signal = AbortSignal.timeout(30000);
     refreshButton.disabled = true;
     requestState = "loading";
     renderCurrentView();
@@ -277,7 +293,7 @@ async function loadEvents() {
     }, 8000);
 
     try {
-        const events = await fetchEvents(AbortSignal.timeout(75000));
+        const events = await fetchEvents(signal);
         savedSnapshot = { events, fetchedAt: Date.now() };
         requestState = "fresh";
         renderCurrentView();
