@@ -79,4 +79,14 @@ Lệnh `--dry-run` chuẩn hóa dữ liệu mẫu và cho biết sự kiện nà
 
 ## Phạm vi của bản demo
 
-Danh sách hiện lấy từ [Youth HCMUTE](https://youth.hcmute.edu.vn/). Các kênh khoa và CLB đang được khảo sát trong [danh mục nguồn](docs/product/source-inventory.md). Nếu bạn gặp sự kiện bị thiếu hoặc link đăng ký sai, phản hồi hữu ích nhất là **tên sự kiện, link thông báo gốc và điều bạn thấy trong popup**.
+Danh sách hiện lấy từ [Youth HCMUTE](https://youth.hcmute.edu.vn/). Các kênh khoa và CLB đang được khảo sát trong [danh mục nguồn](docs/product/source-inventory.md).
+
+## Góp ý cho Utelity
+
+Bạn có thể [gửi phản hồi trên GitHub Issues](https://github.com/februus268/Utelity/issues/new) nếu gặp lỗi, thấy thiếu sự kiện hoặc có ý tưởng giúp Utelity hữu ích hơn cho sinh viên HCM-UTE.
+
+- **Báo lỗi:** ghi phiên bản Utelity và trình duyệt, các bước gặp lỗi, kết quả mong đợi và kết quả thực tế. Đính kèm ảnh chụp màn hình nếu hữu ích.
+- **Báo thiếu sự kiện hoặc sai thông tin:** gửi tên sự kiện và link thông báo gốc để mình đối chiếu.
+- **Đề xuất tính năng:** mô tả việc bạn đang muốn làm và chỗ Utelity có thể giúp bạn dễ hơn.
+
+Cảm ơn bạn đã dùng thử và giúp mình cải thiện Utelity.
