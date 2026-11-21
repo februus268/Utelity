@@ -8,6 +8,7 @@
         "default_title": "Xem sự kiện Utelity"
     },
     "host_permissions": [
-        "https://utelity.onrender.com/*"
+        "https://utelity.onrender.com/*",
+        "https://api.hcmute.edu.vn/*"
     ]
 }

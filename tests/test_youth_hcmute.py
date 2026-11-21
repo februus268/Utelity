@@ -29,6 +29,16 @@ class YouthHcmuteTest(unittest.TestCase):
         self.assertTrue(event.approved)
         self.assertFalse(event.active)
 
+    def test_cover_uses_the_source_file_id(self):
+        cover_id = "6afe743119161008475e1ebd"
+        event = normalize_event({**self.drl, "anhBia": cover_id})
+        self.assertEqual(
+            event.cover_image_url,
+            f"https://api.hcmute.edu.vn:8443/zuul/youth-hcmute/rest/file/view/{cover_id}",
+        )
+        self.assertIsNone(normalize_event(self.drl).cover_image_url)
+        self.assertIsNone(normalize_event({**self.drl, "anhBia": "../../invalid"}).cover_image_url)
+
     def test_offset_conversion_and_null_dates(self):
         event = normalize_event(self.drl)
         self.assertEqual(

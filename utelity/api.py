@@ -24,6 +24,7 @@ class PublicEvent:
     event_starts_at: datetime | None
     event_ends_at: datetime | None
     participation_benefits: str | None
+    cover_image_url: str | None
 
 
 @app.get("/events", response_model=list[PublicEvent])
@@ -46,6 +47,7 @@ def get_events() -> list[PublicEvent]:
             event_starts_at=event.event_starts_at,
             event_ends_at=event.event_ends_at,
             participation_benefits=event.benefit_evidence,
+            cover_image_url=event.cover_image_url,
         )
         for event in events
     ]

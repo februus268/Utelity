@@ -1,6 +1,7 @@
 """Normalize saved Youth HCMUTE event pages for the Utelity prototype."""
 
 import json
+import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -22,6 +23,7 @@ class Event:
     event_starts_at: datetime | None
     event_ends_at: datetime | None
     source_updated_at: datetime | None
+    cover_image_url: str | None = None
 
     @property
     def identity(self) -> tuple[str, str]:
@@ -61,6 +63,10 @@ def normalize_event(record: dict) -> Event:
     approved = record.get("daDuyet") is True
     active = record.get("trangThai") is True
     evidence = _optional_text(record.get("quyenLoiThamGia"))
+    cover_id = _optional_text(record.get("anhBia"))
+    cover_image_url = None
+    if cover_id and re.fullmatch(r"[0-9a-fA-F]{24}", cover_id):
+        cover_image_url = f"https://api.hcmute.edu.vn:8443/zuul/youth-hcmute/rest/file/view/{cover_id}"
     registration_start, registration_end = _window(record, "thoiGianDangKy")
     event_start, event_end = _window(record, "thoiGianDienRa")
     updated_at = _utc(record.get("lastModifiedDate"))
@@ -80,6 +86,7 @@ def normalize_event(record: dict) -> Event:
         event_starts_at=event_start,
         event_ends_at=event_end,
         source_updated_at=updated_at,
+        cover_image_url=cover_image_url,
     )
 
 
@@ -139,10 +146,10 @@ def fetch_pages(*, starts_at_desc: bool = False) -> Iterator[dict]:
 
 
 def fetch_upcoming_events(now: datetime) -> list[Event]:
-    """Scan newest start times first, stopping when the remaining events have started."""
+    """Read start times in descending order and confirm the cutoff with two dated events."""
     pages = []
     previous = None
-    exhausted_upcoming = False
+    started_count = 0
     for page in fetch_pages(starts_at_desc=True):
         pages.append(page)
         starts = (_window(row, "thoiGianDienRa")[0] for row in page["content"])
@@ -153,8 +160,8 @@ def fetch_upcoming_events(now: datetime) -> list[Event]:
                 raise ValueError("Youth HCMUTE returned dates out of descending order.")
             previous = start
             if start <= now:
-                exhausted_upcoming = True
-        if exhausted_upcoming:
+                started_count += 1
+        if started_count >= 2:
             break
 
     return sorted(

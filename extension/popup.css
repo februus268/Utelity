@@ -103,3 +103,13 @@ a:focus-visible {
 .event a {
   color: #205d46;
 }
+
+.event-cover {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  margin-bottom: 10px;
+  border-radius: 7px;
+  background: #f2f7f4;
+  object-fit: contain;
+}
