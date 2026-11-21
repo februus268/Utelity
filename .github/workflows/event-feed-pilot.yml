@@ -42,7 +42,8 @@ jobs:
             fi
             exit 0
           fi
-          code=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/events.sqlite3" --write-out '%{http_code}'             -H "Authorization: Bearer $KV_TOKEN" "$KV_URL/scraper-state")
+          code=$(curl --silent --show-error --max-time 20 --output "$RUNNER_TEMP/events.sqlite3" --write-out '%{http_code}' \
+            -H "Authorization: Bearer $KV_TOKEN" "$KV_URL/scraper-state")
           case "$code" in
             200) ;;
             404) rm "$RUNNER_TEMP/events.sqlite3" ;;
@@ -71,10 +72,12 @@ jobs:
             exit 0
           fi
           upload() {
-            curl --silent --show-error --fail --max-time 20 --request PUT               -H "Authorization: Bearer $KV_TOKEN" --header "Content-Type: $2"               --data-binary "@$1" "$KV_URL/$3" > /dev/null
+            curl --silent --show-error --fail --max-time 20 --request PUT \
+              -H "Authorization: Bearer $KV_TOKEN" --header "Content-Type: application/octet-stream" \
+              --data-binary "@$1" "$KV_URL/$2" > /dev/null
           }
-          upload "$RUNNER_TEMP/events.sqlite3" application/octet-stream scraper-state
-          upload "$RUNNER_TEMP/events.json" text/plain public-events
+          upload "$RUNNER_TEMP/events.sqlite3" scraper-state
+          upload "$RUNNER_TEMP/events.json" public-events
       - uses: actions/upload-artifact@v4
         if: always()
         with:
