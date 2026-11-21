@@ -27,9 +27,13 @@ jobs:
       - run: python -m playwright install --with-deps chromium
       - name: Try the two public fanpages
         run: |
-          python -m tools.scraper.scraper --page https://www.facebook.com/DoanHoiITUTE/ --page https://www.facebook.com/FCE.Media/ --state "$RUNNER_TEMP/events.sqlite3" --output "$RUNNER_TEMP/scrape-report.json"
+          scrape_status=0
+          python -m tools.scraper.scraper --page https://www.facebook.com/DoanHoiITUTE/ --page https://www.facebook.com/FCE.Media/ --state "$RUNNER_TEMP/events.sqlite3" --output "$RUNNER_TEMP/scrape-report.json" || scrape_status=$?
+          cat "$RUNNER_TEMP/scrape-report.json"
+          test "$scrape_status" = 0
           python -c 'import json,sys; report=json.load(open(sys.argv[1])); print(json.dumps(report["sources"], ensure_ascii=False)); assert len(report["sources"]) == 2 and all(source["status"] == "ok" for source in report["sources"])' "$RUNNER_TEMP/scrape-report.json"
       - name: Generate the public event feed
+        if: ${{ !cancelled() }}
         env:
           UTELITY_SCRAPER_DB: ${{ runner.temp }}/events.sqlite3
         run: python -m tools.scraper.export_feed "$RUNNER_TEMP/events.json"
