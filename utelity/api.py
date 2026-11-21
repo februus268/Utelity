@@ -34,7 +34,7 @@ class PublicEvent:
 
 @app.get("/events", response_model=list[PublicEvent])
 def get_events():
-    """List active events that the source has approved."""
+    """List upcoming, active events that the source has approved."""
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
         logger.error("Event database is unavailable: DATABASE_URL is missing.")

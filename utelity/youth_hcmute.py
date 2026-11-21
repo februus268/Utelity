@@ -1,8 +1,11 @@
 """Normalize saved Youth HCMUTE event pages for the Utelity prototype."""
 
-from collections.abc import Iterable
+import json
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from urllib.parse import urlencode
+from urllib.request import Request, urlopen
 
 
 @dataclass(frozen=True)
@@ -97,3 +100,33 @@ def normalize_pages(pages: Iterable[dict]) -> dict[tuple[str, str], Event]:
             ):
                 events[event.identity] = event
     return events
+
+
+def fetch_pages() -> Iterator[dict]:
+    """Read a bounded set of public Youth HCMUTE pages for one catalog snapshot."""
+    endpoint = "https://api.hcmute.edu.vn:8443/youth-hcmute/rest/chuong-trinh/paging"
+    body = json.dumps({"search": "", "nguoiTao": ""}).encode("utf-8")
+
+    for index in range(20):
+        params = urlencode({"page": index, "size": 50, "search": "", "sort": "", "column": ""})
+        request = Request(
+            f"{endpoint}?{params}",
+            data=body,
+            headers={"Accept": "application/json", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with urlopen(request, timeout=15) as response:
+            page = json.loads(response.read(4 * 1024 * 1024))
+        if not isinstance(page, dict) or not isinstance(page.get("content"), list):
+            raise ValueError("Youth HCMUTE did not return an event page.")
+        if page.get("number", index) != index:
+            raise ValueError("Youth HCMUTE returned an unexpected page number.")
+        total_pages = page.get("totalPages")
+        if type(total_pages) is not int or not 0 <= total_pages <= 20:
+            raise ValueError("Youth HCMUTE returned an unsupported page count (limit: 20).")
+
+        yield page
+
+        if page.get("last") is True or index + 1 >= total_pages:
+            return
+    raise ValueError("Youth HCMUTE pagination exceeded the 20-page preview limit.")
