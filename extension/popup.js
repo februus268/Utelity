@@ -1,12 +1,73 @@
 const eventsUrl = "https://utelity.onrender.com/events";
 const refreshButton = document.querySelector("#refresh");
 const eventList = document.querySelector("#events");
+const filters = document.querySelector("#filters");
+const filterButtons = filters.querySelectorAll("button");
+let activeFilter = "all";
 const statusLine = document.querySelector("#status");
+const freshnessLine = document.querySelector("#freshness");
+const snapshotKey = "utelity.events.snapshot.v1";
+const languageButton = document.querySelector("#language");
+const languageKey = "utelity.language";
+const messages = {
+    vi: {
+        locale: "vi-VN", switchTo: "Chuyển sang tiếng Anh", refresh: "Tải lại",
+        heading: "Sự kiện sinh viên", all: "Tất cả", filterLabel: "Lọc sự kiện",
+        eventListLabel: "Danh sách sự kiện", open: "Đang mở đăng ký",
+        soon: "Sắp mở đăng ký", unknown: "Chưa rõ hạn đăng ký", closed: "Đã đóng đăng ký",
+        eventDate: "Ngày diễn ra:", opens: "Mở đăng ký:", deadline: "Hạn đăng ký:",
+        form: "Mở form đăng ký", portal: "Xem đăng ký trên Youth HCMUTE",
+        details: "Xem sự kiện", rules: "Xem thể lệ", announcement: "Xem thông báo",
+        noOpen: "Hiện chưa có sự kiện nào đang mở đăng ký.",
+        lastLoaded: "Tải thành công lúc", stale: "Đang xem dữ liệu cũ.",
+        staleEmpty: "Bản lưu không có sự kiện sắp diễn ra.",
+        updating: "Đang cập nhật…", checking: "Đang kiểm tra sự kiện mới…",
+        empty: "Chưa có sự kiện để hiển thị.", loading: "Đang tải sự kiện…",
+        slow: "Máy chủ phản hồi chậm. Utelity vẫn đang chờ…",
+        previous: "Lần tải trước:", error: "Không tải được sự kiện. Hãy bấm Tải lại để thử lại.",
+    },
+    en: {
+        locale: "en-GB", switchTo: "Switch to Vietnamese", refresh: "Refresh",
+        heading: "Student events", all: "All events", filterLabel: "Filter events",
+        eventListLabel: "Event list", open: "Registration open",
+        soon: "Registration opens soon", unknown: "Registration dates unknown", closed: "Registration closed",
+        eventDate: "Event date:", opens: "Registration opens:", deadline: "Registration deadline:",
+        form: "Open registration form", portal: "Registration on Youth HCMUTE",
+        details: "View event", rules: "View rules", announcement: "View announcement",
+        noOpen: "No events are currently open for registration.",
+        lastLoaded: "Last loaded at", stale: "Showing saved data.",
+        staleEmpty: "The saved list has no upcoming events.",
+        updating: "Refreshing…", checking: "Checking for new events…",
+        empty: "No events to display.", loading: "Loading events…",
+        slow: "The server is responding slowly. Still waiting…",
+        previous: "Last loaded:", error: "Could not load events. Select Refresh to try again.",
+    },
+};
 
-const vietnamDate = new Intl.DateTimeFormat("vi-VN", {
-    dateStyle: "medium",
-    timeZone: "Asia/Ho_Chi_Minh",
-});
+let language = "vi";
+try {
+    if (localStorage.getItem(languageKey) === "en") language = "en";
+} catch {
+    // Use Vietnamese if browser storage is unavailable.
+}
+
+let dateFormat;
+let dateTimeFormat;
+
+function applyLanguage() {
+    const copy = messages[language];
+    document.documentElement.lang = language;
+    for (const element of document.querySelectorAll("[data-message]")) {
+        element.textContent = copy[element.dataset.message];
+    }
+    languageButton.textContent = language === "vi" ? "EN" : "VI";
+    languageButton.setAttribute("aria-label", copy.switchTo);
+    filters.setAttribute("aria-label", copy.filterLabel);
+    eventList.setAttribute("aria-label", copy.eventListLabel);
+    const timeZone = "Asia/Ho_Chi_Minh";
+    dateFormat = new Intl.DateTimeFormat(copy.locale, { dateStyle: "medium", timeZone });
+    dateTimeFormat = new Intl.DateTimeFormat(copy.locale, { dateStyle: "short", timeStyle: "short", timeZone });
+}
 
 function appendText(parent, tag, value) {
     const element = document.createElement(tag);
@@ -19,42 +80,7 @@ function addDate(item, label, value, sourceTime = "") {
     const date = new Date(value);
     if (!Number.isNaN(date.getTime())) {
         const suffix = sourceTime ? " · " + sourceTime : "";
-        appendText(item, "p", label + " " + vietnamDate.format(date) + suffix);
-    }
-}
-
-async function loadCover(item, value) {
-    const url = URL.parse(value);
-    if (!url || url.origin !== "https://api.hcmute.edu.vn:8443"
-        || !/^\/zuul\/youth-hcmute\/rest\/file\/view\/[a-f0-9]{24}$/i.test(url.pathname)) return;
-
-    try {
-        const response = await fetch(url, {
-            credentials: "omit",
-            redirect: "error",
-            signal: AbortSignal.timeout(8000),
-        });
-        if (!response.ok) return;
-        const blob = await response.blob();
-        const header = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
-        const signature = Array.from(header, byte => byte.toString(16).padStart(2, "0")).join("");
-        const imageType = signature.startsWith("ffd8ff") ? "image/jpeg"
-            : signature.startsWith("89504e470d0a1a0a") ? "image/png"
-            : null;
-        if (!imageType || !item.isConnected) return;
-
-        const image = document.createElement("img");
-        image.className = "event-cover";
-        image.alt = "";
-        const imageUrl = URL.createObjectURL(blob.slice(0, blob.size, imageType));
-        image.addEventListener("load", () => {
-            URL.revokeObjectURL(imageUrl);
-            if (item.isConnected) item.prepend(image);
-        }, { once: true });
-        image.addEventListener("error", () => URL.revokeObjectURL(imageUrl), { once: true });
-        image.src = imageUrl;
-    } catch {
-        // Keep the event readable when the source image is unavailable.
+        appendText(item, "p", label + " " + dateFormat.format(date) + suffix);
     }
 }
 
@@ -71,65 +97,204 @@ function addLink(parent, label, value, className = "") {
     parent.append(link);
 }
 
-function eventCard(event) {
+function registrationStatus(event, now) {
+    const starts = Date.parse(event.registration_starts_at);
+    const ends = Date.parse(event.registration_ends_at);
+    if (Number.isFinite(starts) && Number.isFinite(ends) && ends < starts) return "unknown";
+    if (Number.isFinite(ends) && ends <= now) return "closed";
+    if (Number.isFinite(starts) && starts > now) return "soon";
+    if (Number.isFinite(starts) && Number.isFinite(ends)) return "open";
+    return "unknown";
+}
+
+function eventCard(event, status) {
+    const copy = messages[language];
     const item = document.createElement("li");
     item.className = "event";
-    appendText(item, "h2", event.title);
+    const body = document.createElement("div");
+    body.className = "event-body";
+    appendText(body, "h3", event.title);
     if (event.participation_benefits) {
-        appendText(item, "p", event.participation_benefits);
+        const benefits = document.createElement("p");
+        benefits.className = "benefits";
+        benefits.textContent = event.participation_benefits;
+        body.append(benefits);
     }
-    addDate(item, "Ngày diễn ra", event.event_starts_at, event.event_time_text);
-    addDate(item, "Hạn đăng ký", event.registration_ends_at);
-
-    const deadline = Date.parse(event.registration_ends_at);
-    const registrationClosed = Number.isFinite(deadline) && deadline <= Date.now();
-    if (registrationClosed) {
-        appendText(item, "p", "Đã hết hạn đăng ký theo nguồn.");
-    }
+    addDate(body, copy.eventDate, event.event_starts_at, event.event_time_text);
+    if (status === "soon") addDate(body, copy.opens, event.registration_starts_at);
+    addDate(body, copy.deadline, event.registration_ends_at);
 
     const links = document.createElement("div");
     links.className = "event-links";
-    if (!registrationClosed) {
-        addLink(links, "Mở form đăng ký", event.registration_url, "registration-link");
+    if (status === "open" || status === "unknown") {
+        const buttonClass = status === "open" ? "registration-link" : "";
+        addLink(links, copy.form, event.registration_url, buttonClass);
         if (!event.registration_url) {
-            addLink(links, "Xem đăng ký trên Youth HCMUTE", event.source_event_url);
+            addLink(links, copy.portal, event.source_event_url, buttonClass);
         }
+    } else {
+        addLink(links, copy.details, event.source_event_url);
     }
-    addLink(links, "Xem thể lệ", event.rules_url);
-    addLink(links, "Xem thông báo", event.announcement_url);
-    if (links.childElementCount) item.append(links);
+    addLink(links, copy.rules, event.rules_url);
+    addLink(links, copy.announcement, event.announcement_url);
+    if (links.childElementCount) body.append(links);
 
-    if (event.cover_image_url) loadCover(item, event.cover_image_url);
+    item.append(body);
     return item;
+}
+
+function renderEvents(events, now) {
+    const grouped = {open: [], soon: [], unknown: [], closed: []};
+    for (const event of events) {
+        grouped[registrationStatus(event, now)].push(event);
+    }
+
+    for (const status of Object.keys(grouped)) {
+        if (activeFilter === "open" && status !== "open") continue;
+        if (!grouped[status].length && status !== "open") continue;
+        const section = document.createElement("section");
+        section.className = "event-group group-" + status;
+        const heading = document.createElement("h2");
+        heading.className = "group-heading";
+        heading.textContent = messages[language][status];
+        section.append(heading);
+        if (grouped[status].length) {
+            const list = document.createElement("ul");
+            list.append(...grouped[status].map(event => eventCard(event, status)));
+            section.append(list);
+        } else {
+            const message = document.createElement("p");
+            message.className = "group-empty";
+            message.textContent = messages[language].noOpen;
+            section.append(message);
+        }
+        eventList.append(section);
+    }
+}
+
+function isEventList(events) {
+    return Array.isArray(events) && events.every(event => event && typeof event.title === "string");
+}
+
+function readSnapshot() {
+    try {
+        const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
+        if (snapshot && isEventList(snapshot.events)
+            && Number.isFinite(snapshot.fetchedAt) && snapshot.fetchedAt > 0
+            && snapshot.fetchedAt <= Date.now()) {
+            return snapshot;
+        }
+    } catch {
+        // An unavailable or invalid cache does not block the API request.
+    }
+    return null;
+}
+
+let savedSnapshot = readSnapshot();
+let requestState = "loading";
+
+for (const button of filterButtons) {
+    button.addEventListener("click", () => {
+        activeFilter = button.dataset.filter;
+        for (const option of filterButtons) {
+            option.setAttribute("aria-pressed", String(option === button));
+        }
+        renderCurrentView();
+    });
+}
+
+function renderCurrentView() {
+    const copy = messages[language];
+    if (!savedSnapshot) {
+        statusLine.hidden = false;
+        statusLine.textContent = copy[requestState];
+        return;
+    }
+
+    const now = Date.now();
+    const events = savedSnapshot.events.filter(event => Date.parse(event.event_starts_at) > now);
+    eventList.replaceChildren();
+    filters.hidden = !events.length;
+    eventList.hidden = !events.length;
+    statusLine.hidden = Boolean(events.length);
+    freshnessLine.hidden = false;
+    freshnessLine.classList.toggle("is-stale", requestState === "stale");
+    const timestamp = dateTimeFormat.format(savedSnapshot.fetchedAt);
+    const updated = copy.lastLoaded + " " + timestamp;
+    if (requestState === "stale") {
+        freshnessLine.textContent = copy.stale + " " + updated;
+        statusLine.textContent = copy.staleEmpty;
+    } else if (requestState === "loading" || requestState === "slow") {
+        freshnessLine.textContent = requestState === "slow"
+            ? copy.slow + " " + copy.previous + " " + timestamp
+            : copy.updating + " " + updated;
+        statusLine.textContent = copy.checking;
+    } else {
+        freshnessLine.textContent = updated;
+        statusLine.textContent = copy.empty;
+    }
+
+    if (events.length) renderEvents(events, now);
+}
+
+languageButton.addEventListener("click", () => {
+    language = language === "vi" ? "en" : "vi";
+    try {
+        localStorage.setItem(languageKey, language);
+    } catch {
+        // The current popup can still switch languages.
+    }
+    applyLanguage();
+    renderCurrentView();
+});
+
+async function fetchEvents(signal) {
+    while (true) {
+        const response = await fetch(eventsUrl, { signal });
+        const contentType = response.headers.get("content-type") || "";
+        if (response.ok && contentType.includes("application/json")) {
+            const events = await response.json();
+            if (!isEventList(events)) throw new Error("Expected an event list");
+            return events;
+        }
+        const wakingUp = contentType.includes("text/html") && response.ok;
+        const gatewayUnavailable = [502, 503, 504].includes(response.status)
+            && !contentType.includes("application/json");
+        if (!wakingUp && !gatewayUnavailable) throw new Error("Events request failed");
+        await new Promise(resolve => setTimeout(resolve, 3000));
+        signal.throwIfAborted();
+    }
 }
 
 async function loadEvents() {
     refreshButton.disabled = true;
-    eventList.hidden = true;
-    eventList.replaceChildren();
-    statusLine.hidden = false;
-    statusLine.textContent = "Đang tải sự kiện…";
+    requestState = "loading";
+    renderCurrentView();
+
+    const startupNotice = setTimeout(() => {
+        requestState = "slow";
+        renderCurrentView();
+    }, 8000);
 
     try {
-        const response = await fetch(eventsUrl, { signal: AbortSignal.timeout(10000) });
-        if (!response.ok) throw new Error("Events request failed");
-        const events = await response.json();
-        if (!Array.isArray(events)) throw new Error("Expected an event list");
-
-        if (events.length === 0) {
-            statusLine.textContent = "Chưa có sự kiện để hiển thị.";
-            return;
+        const events = await fetchEvents(AbortSignal.timeout(75000));
+        savedSnapshot = { events, fetchedAt: Date.now() };
+        requestState = "fresh";
+        renderCurrentView();
+        try {
+            localStorage.setItem(snapshotKey, JSON.stringify(savedSnapshot));
+        } catch {
+            // The current popup can still use the latest response.
         }
-
-        eventList.append(...events.map(eventCard));
-        eventList.hidden = false;
-        statusLine.hidden = true;
     } catch {
-        statusLine.textContent = "Không tải được sự kiện. Kiểm tra API Utelity rồi bấm Tải lại.";
+        requestState = savedSnapshot ? "stale" : "error";
+        renderCurrentView();
     } finally {
+        clearTimeout(startupNotice);
         refreshButton.disabled = false;
     }
 }
 
+applyLanguage();
 refreshButton.addEventListener("click", loadEvents);
 loadEvents();
