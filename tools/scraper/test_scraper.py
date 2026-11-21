@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from scraper import (
-    VIETNAM, EmbedParser, browser_timestamp, collect_posts, discover_posts, extract_event, newest_posts,
+    VIETNAM, EmbedParser, browser_candidates, browser_timestamp, collect_posts, discover_posts, extract_event, newest_posts,
     open_state, post_url, prune_state, read_post,
 )
 
@@ -66,6 +66,15 @@ class ScraperTest(unittest.TestCase):
             ], NOW.date(), 2),
             ([FUTURE, URL], "ok"),
         )
+
+    def test_browser_candidates_keep_page_links_even_if_date_is_relative(self):
+        rows = [
+            {"url": URL, "timestamp": "Saturday 21 November 2026 at 09:00"},
+            {"url": URL, "timestamp": "14 hours ago"},
+            {"url": FUTURE, "timestamp": "1 hour ago"},
+            {"url": "https://www.facebook.com/another/posts/42/", "timestamp": ""},
+        ]
+        self.assertEqual(browser_candidates(rows, "school"), {URL: NOW, FUTURE: None})
 
     def test_share_canonical_url_and_offsite_rejection(self):
         self.assertEqual(post_url("https://www.facebook.com/school/posts/long-slug/123/"),

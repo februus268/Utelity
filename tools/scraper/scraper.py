@@ -198,52 +198,90 @@ def browser_timestamp(value):
         return None
 
 
+TIMELINE_LINKS = 'a[href*="/posts/"], a[href*="/permalink/"], a[href*="story_fbid="]'
+
+
+def browser_candidates(rows, owner):
+    candidates = {}
+    for row in rows:
+        permalink = post_url(row["url"])
+        if not permalink or facebook_owner(permalink) != owner:
+            continue
+        timestamp = browser_timestamp(row["timestamp"])
+        if timestamp or permalink not in candidates:
+            candidates[permalink] = timestamp
+    return candidates
+
+
 def discover_browser_posts(url, limit, today):
-    """Read the first batch of public posts from the rendered Facebook Page."""
+    """Read a bounded sample of visible public timeline links."""
     try:
         from playwright.sync_api import Error, TimeoutError as BrowserTimeout, sync_playwright
     except ImportError:
         return [], "browser_not_installed"
 
     url = page_url(url)
-    channel = {"channel": "msedge"} if sys.platform == "win32" else {}
+    owner = facebook_owner(url)
+    candidates = {}
     try:
         with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(**channel)
+            browser = playwright.chromium.launch(channel="msedge" if sys.platform == "win32" else "chromium")
             page = browser.new_page(
                 locale="en-US", timezone_id="Asia/Ho_Chi_Minh",
                 viewport={"width": 1440, "height": 1000},
             )
-            page.goto(url, wait_until="domcontentloaded", timeout=15000)
-            close = page.get_by_role("button", name="Close", exact=True)
             try:
-                close.click(timeout=5000)
+                response = page.goto(url, wait_until="domcontentloaded", timeout=15000)
             except BrowserTimeout:
-                pass
-            # Facebook can defer rendering posts until the visitor scrolls.
-            page.mouse.wheel(0, 800)
-            articles = page.locator('main article, main [role="article"], [role="main"] [role="article"]')
-            page.locator('a[href*="/posts/"], a[href*="story_fbid="]').first.wait_for(
-                state="attached", timeout=12000
-            )
-            rows = articles.evaluate_all("""articles => articles.slice(0, 20).flatMap(article => {
-                const links = article.querySelectorAll('a[href*="/posts/"], a[href*="story_fbid="]');
-                return Array.from(links, link => ({
+                response = None
+            if response and response.status >= 400:
+                return [], f"browser_http_{response.status}"
+            if urlsplit(page.url).path.startswith(("/login", "/checkpoint")):
+                return [], "browser_login_required"
+
+            links = page.locator(TIMELINE_LINKS)
+            close = page.get_by_role("button", name="Close", exact=True)
+            for distance in (650, 550):
+                if close.first.is_visible():
+                    try:
+                        close.first.click(timeout=2000)
+                    except BrowserTimeout:
+                        pass
+                page.mouse.wheel(0, distance)
+                try:
+                    links.first.wait_for(state="attached", timeout=7000)
+                except BrowserTimeout:
+                    continue
+                rows = links.evaluate_all("""links => links.slice(0, 40).map(link => ({
                     url: link.href,
-                    timestamp: link.parentElement.textContent
-                }));
-            })""")
-    except BrowserTimeout:
-        return [], "browser_timeline_unavailable"
+                    timestamp: link.parentElement?.textContent ?? ""
+                }))""")
+                for candidate, stamp in browser_candidates(rows, owner).items():
+                    if stamp or candidate not in candidates:
+                        candidates[candidate] = stamp
+                if any(candidates.values()):
+                    break
+            if urlsplit(page.url).path.startswith(("/login", "/checkpoint")):
+                return [], "browser_login_required"
     except Error as error:
         raise ValueError("Could not read the public timeline with Playwright.") from error
-    entries = []
-    for row in rows:
-        permalink = post_url(row["url"])
-        timestamp = browser_timestamp(row["timestamp"])
-        if permalink and timestamp:
-            entries.append((permalink, timestamp))
-    return newest_posts(url, entries, today, limit)
+
+    if not candidates:
+        return [], "browser_no_post_links"
+    dated = [(link, stamp) for link, stamp in candidates.items() if stamp]
+    if not dated:
+        # Some public headers display a relative date only. Confirm a small
+        # sample through the post embed, which can expose an absolute timestamp.
+        for link in list(candidates)[:min(limit, 2)]:
+            try:
+                published_at = read_post(link)["published_at"]
+            except (ValueError, URLError, TimeoutError):
+                continue
+            if published_at:
+                dated.append((link, datetime.fromisoformat(published_at)))
+    if not dated:
+        return [], "browser_post_dates_unavailable"
+    return newest_posts(url, dated, today, limit)
 
 
 def read_post(url):
