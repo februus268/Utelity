@@ -1,33 +1,52 @@
-<p align="center">
-  <img src="extension/icons/wordmark.png" width="180" alt="Logo Utelity">
-</p>
-
 # Utelity
 
-Utelity giúp sinh viên HCM-UTE xem sự kiện sắp diễn ra, tìm hoạt động còn mở đăng ký và mở thông báo gốc ngay từ trình duyệt.
+Utelity là tiện ích trình duyệt dành cho sinh viên HCM-UTE. Kho này chứa mã phát triển của extension, API, bộ thu thập sự kiện và trang gửi sự kiện. Người dùng có thể tải bản cài và gửi góp ý tại [Utelity-Releases](https://github.com/februus268/Utelity-Releases).
 
-<img src="docs/images/popup-events.png" width="300" alt="Danh sách sự kiện và bộ lọc đăng ký trong Utelity">
+## Luồng hoạt động
 
-## Cài Utelity Beta
+1. GitHub Actions thu thập các nguồn công khai trong [danh mục nguồn](docs/product/source-inventory.md) và đọc hàng chờ link do đối tác gửi. Scraper giữ sự kiện có quyền lợi đã xác nhận và mốc còn hiệu lực. Link thiếu dữ kiện được ghi vào báo cáo để kiểm tra.
+2. Bộ xuất kết hợp dữ liệu với Youth HCMUTE, ưu tiên Youth khi trùng sự kiện, rồi ghi feed JSON và trạng thái SQLite vào Cloudflare KV.
+3. Extension ưu tiên feed Cloudflare nếu dữ liệu được tạo trong vòng một giờ. Nếu feed không dùng được, extension gọi API FastAPI trên Render. Popup hiển thị bản lưu gần nhất trong lúc tải và báo rõ khi tải lại thất bại.
+4. Trang `/submit-event` trên Worker dùng mã mời để đưa link Facebook công khai vào hàng chờ. Tác vụ tiếp theo xác định bài gốc và kiểm tra nguồn trước khi xét nội dung.
 
-1. [Tải Utelity 0.2.1 Beta (.zip)](https://github.com/februus268/Utelity/releases/download/v0.2.1-beta/Utelity-0.2.1-beta.zip) rồi giải nén vào một thư mục bạn có thể giữ lại.
-2. Mở trang quản lý tiện ích. Trên Edge, nhập `edge://extensions` vào thanh địa chỉ. Trên Chrome, nhập `chrome://extensions`. Với trình duyệt Chromium khác, mở trang quản lý tiện ích và kiểm tra xem có nút **Load unpacked** hay không.
-3. Bật **Developer mode** → **Load unpacked**, rồi chọn thư mục đã giải nén chứa `manifest.json`.
-4. Mở Utelity từ menu **Extensions** trên thanh công cụ. Bạn có thể ghim tiện ích để mở nhanh hơn.
+## Cấu trúc repository
 
-[Xem các bản phát hành](https://github.com/februus268/Utelity/releases) · [Hướng dẫn của Edge](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading) · [Hướng dẫn của Chrome](https://developer.chrome.com/docs/extensions/get-started/tutorial/hello-world#load-unpacked)
+| Đường dẫn | Vai trò |
+| --- | --- |
+| [extension/](extension/) | Gói Manifest V3. `popup.html`, `popup.css` và `popup.js` quản lý giao diện hai ngôn ngữ, bộ lọc, thời hạn và trạng thái tải. |
+| [extension/background.js](extension/background.js) | Service worker gom các yêu cầu tải đồng thời, chia sẻ bản lưu qua `chrome.storage.local`. |
+| [extension/events-api.js](extension/events-api.js) | Chọn feed Cloudflare hoặc API dự phòng, kiểm tra định dạng phản hồi và giới hạn thời gian tải. |
+| [extension/manifest.json](extension/manifest.json) | Phiên bản, quyền lưu trữ, máy chủ được gọi và biểu tượng trong `extension/icons/`. |
+| [utelity/api.py](utelity/api.py) | API `GET /events`, lọc và hợp nhất dữ liệu Youth với sự kiện Facebook còn hiệu lực. |
+| [utelity/youth_hcmute.py](utelity/youth_hcmute.py) | Đọc phân trang Youth, chuẩn hóa quyền lợi, ngày giờ và link đăng ký hoặc thể lệ. |
+| [utelity/event_store.py](utelity/event_store.py) và [database/](database/) | Công cụ nhập sự kiện và schema PostgreSQL dùng cho luồng lưu trữ riêng. |
+| [tools/scraper/scraper.py](tools/scraper/scraper.py) | Đọc fanpage bằng Chromium, xử lý bài gửi, lọc sự kiện và lưu trạng thái SQLite. |
+| [tools/scraper/submissions.py](tools/scraper/submissions.py) | Đọc URL gửi qua form từ Cloudflare KV để chuyển vào lượt thu thập. |
+| [tools/scraper/export_feed.py](tools/scraper/export_feed.py) | Tạo snapshot công khai có `generated_at` và `events`. |
+| [tools/scraper/event-feed-worker.mjs](tools/scraper/event-feed-worker.mjs) | Worker phục vụ `/events` và form `/submit-event` tiếng Việt/Anh. |
+| [.github/workflows/event-feed-pilot.yml](.github/workflows/event-feed-pilot.yml) | Tác vụ thu thập, xuất báo cáo và cập nhật KV mỗi 30 phút. |
+| [tests/](tests/), [tools/scraper/test_scraper.py](tools/scraper/test_scraper.py) | Bộ kiểm thử chuẩn hóa Youth và xử lý bài Facebook. |
+| [docs/](docs/) | Yêu cầu, danh mục nguồn, ghi chú khảo sát và ảnh giao diện. |
 
-## Sử dụng
+## Chạy và kiểm thử trên máy
 
-- Chọn **Đang mở đăng ký** để tìm sự kiện bạn còn có thể tham gia.
-- Mở **Đăng ký**, **Xem thể lệ** hoặc **Xem thông báo** khi sự kiện có các liên kết đó.
-- Bấm **Tải lại** để cập nhật danh sách. Khi Utelity đang hiển thị dữ liệu đã lưu, xem thời điểm tải thành công gần nhất để biết dữ liệu mới đến đâu.
-- Dùng nút **VI/EN** ở đầu tiện ích để đổi ngôn ngữ.
+Chạy từ thư mục gốc với Python 3.13. API đọc sự kiện Youth không yêu cầu kết nối PostgreSQL.
 
-Bản cài thủ công cần cập nhật thủ công. Khi có bản mới, tải ZIP mới, thay nội dung thư mục đã cài rồi bấm **Reload** trên trang quản lý tiện ích.
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r tools/scraper/requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tools/scraper -p test_scraper.py -v
+.\.venv\Scripts\python.exe -m uvicorn utelity.api:app --reload
+```
 
-## Góp ý
+Kiểm tra `http://127.0.0.1:8000/events` và tài liệu API tại `/docs`. Để thử extension, nạp thư mục `extension/` bằng **Load unpacked** trong Edge hoặc Chrome. Manifest và `events-api.js` xác định các endpoint mà bản cài sẽ gọi.
 
-Bạn gặp lỗi, thấy thiếu sự kiện hoặc có ý tưởng cho Utelity? [Gửi phản hồi trên GitHub](https://github.com/februus268/Utelity/issues/new). Khi báo lỗi, hãy ghi tên trình duyệt, phiên bản Utelity và các bước gặp lỗi. Khi báo thiếu hoặc sai sự kiện, hãy gửi kèm link thông báo gốc.
+Cài Chromium qua `python -m playwright install --no-shell chromium` trong môi trường dự án nếu chạy scraper thật. Xem [hướng dẫn scraper](tools/scraper/README.md) để chạy thu thập và đọc báo cáo.
 
-Cảm ơn bạn đã dùng thử Utelity.
+## Vận hành và phát hành
+
+- Phát triển trên `dev`, chạy kiểm thử và đưa thay đổi đã xác minh sang `main`. Workflow xuất feed lấy mã từ `main`.
+- Worker cần binding `EVENT_FEED` và secret `SUBMISSION_INVITE_CODE`. Workflow cần secret `CLOUDFLARE_KV_TOKEN` cùng hai biến `CLOUDFLARE_ACCOUNT_ID` và `CLOUDFLARE_KV_NAMESPACE_ID`. Lưu giá trị trong phần cấu hình dịch vụ tương ứng.
+- Đồng bộ phiên bản trong `extension/manifest.json` trước khi phát hành. Đóng ZIP từ đúng cây `extension/` của commit đã kiểm thử và kiểm tra `manifest.json` ở gốc ZIP.
+- Đưa ZIP, hướng dẫn, hình giao diện và ghi chú dành cho người dùng lên [Utelity-Releases](https://github.com/februus268/Utelity-Releases). Dùng Issues tại đó để nhận góp ý.

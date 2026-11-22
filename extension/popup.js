@@ -1,4 +1,5 @@
-const eventsUrl = "https://utelity.onrender.com/events";
+import { fetchEventSnapshot, isEventList, refreshError } from "./events-api.js";
+
 const refreshButton = document.querySelector("#refresh");
 const eventList = document.querySelector("#events");
 const filters = document.querySelector("#filters");
@@ -19,7 +20,8 @@ const messages = {
         form: "Mở form đăng ký", portal: "Xem đăng ký trên Youth HCMUTE",
         details: "Xem sự kiện", rules: "Xem thể lệ", announcement: "Xem thông báo",
         noOpen: "Hiện chưa có sự kiện nào đang mở đăng ký.",
-        lastLoaded: "Tải thành công lúc", stale: "Đang xem dữ liệu cũ.",
+        lastLoaded: "Tải thành công lúc", dataGenerated: "Dữ liệu tạo lúc", requestedAt: "Bấm tải lại lúc", refreshFailed: "Tải lại không thành công.",
+        failureReasons: { timeout: "Máy chủ chưa phản hồi trong 30 giây.", network: "Không kết nối được tới API.", server: "API đang báo lỗi.", payload: "API trả dữ liệu không đúng định dạng." }, unchanged: "Đã kiểm tra. Danh sách chưa thay đổi.", stale: "Đang xem dữ liệu cũ.",
         staleEmpty: "Bản lưu không có sự kiện sắp diễn ra.",
         updating: "Đang cập nhật…", checking: "Đang kiểm tra sự kiện mới…",
         empty: "Chưa có sự kiện để hiển thị.", loading: "Đang tải sự kiện…",
@@ -35,7 +37,8 @@ const messages = {
         form: "Open registration form", portal: "Registration on Youth HCMUTE",
         details: "View event", rules: "View rules", announcement: "View announcement",
         noOpen: "No events are currently open for registration.",
-        lastLoaded: "Last loaded at", stale: "Showing saved data.",
+        lastLoaded: "Last loaded at", dataGenerated: "Data generated at", requestedAt: "Refresh requested at", refreshFailed: "Refresh failed.",
+        failureReasons: { timeout: "The server did not respond within 30 seconds.", network: "Could not connect to the API.", server: "The API returned an error.", payload: "The API returned an unexpected response." }, unchanged: "Checked. The event list has not changed.", stale: "Showing saved data.",
         staleEmpty: "The saved list has no upcoming events.",
         updating: "Refreshing…", checking: "Checking for new events…",
         empty: "No events to display.", loading: "Loading events…",
@@ -66,7 +69,7 @@ function applyLanguage() {
     eventList.setAttribute("aria-label", copy.eventListLabel);
     const timeZone = "Asia/Ho_Chi_Minh";
     dateFormat = new Intl.DateTimeFormat(copy.locale, { dateStyle: "medium", timeZone });
-    dateTimeFormat = new Intl.DateTimeFormat(copy.locale, { dateStyle: "short", timeStyle: "short", timeZone });
+    dateTimeFormat = new Intl.DateTimeFormat(copy.locale, { dateStyle: "short", timeStyle: "medium", timeZone });
 }
 
 function appendText(parent, tag, value) {
@@ -172,18 +175,15 @@ function renderEvents(events, now) {
     }
 }
 
-function isEventList(events) {
-    return Array.isArray(events) && events.every(event => event && typeof event.title === "string");
+function isSnapshot(snapshot) {
+    return snapshot && isEventList(snapshot.events) && Number.isFinite(snapshot.fetchedAt)
+        && snapshot.fetchedAt > 0 && snapshot.fetchedAt <= Date.now();
 }
 
 function readSnapshot() {
     try {
         const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
-        if (snapshot && isEventList(snapshot.events)
-            && Number.isFinite(snapshot.fetchedAt) && snapshot.fetchedAt > 0
-            && snapshot.fetchedAt <= Date.now()) {
-            return snapshot;
-        }
+        if (isSnapshot(snapshot)) return snapshot;
     } catch {
         // An unavailable or invalid cache does not block the API request.
     }
@@ -192,6 +192,8 @@ function readSnapshot() {
 
 let savedSnapshot = readSnapshot();
 let requestState = "loading";
+let refreshRequestedAt = null;
+let refreshFailure = null;
 
 for (const button of filterButtons) {
     button.addEventListener("click", () => {
@@ -205,9 +207,15 @@ for (const button of filterButtons) {
 
 function renderCurrentView() {
     const copy = messages[language];
+    const requestTime = refreshRequestedAt === null
+        ? ""
+        : copy.requestedAt + " " + dateTimeFormat.format(refreshRequestedAt) + ". ";
+    const failure = copy.failureReasons[refreshFailure];
     if (!savedSnapshot) {
+        freshnessLine.hidden = !requestTime;
+        freshnessLine.textContent = requestTime.trim();
         statusLine.hidden = false;
-        statusLine.textContent = copy[requestState];
+        statusLine.textContent = requestState === "error" && failure ? failure : copy[requestState];
         return;
     }
 
@@ -223,17 +231,20 @@ function renderCurrentView() {
     freshnessLine.hidden = false;
     freshnessLine.classList.toggle("is-stale", requestState === "stale");
     const timestamp = dateTimeFormat.format(savedSnapshot.fetchedAt);
-    const updated = copy.lastLoaded + " " + timestamp;
+    const generated = Number.isFinite(savedSnapshot.generatedAt)
+        ? ". " + copy.dataGenerated + " " + dateTimeFormat.format(savedSnapshot.generatedAt)
+        : "";
+    const updated = copy.lastLoaded + " " + timestamp + generated;
     if (requestState === "stale") {
-        freshnessLine.textContent = copy.stale + " " + updated;
+        freshnessLine.textContent = (requestTime ? (failure || copy.refreshFailed) + " " + requestTime : "") + copy.stale + " " + updated;
         statusLine.textContent = copy.staleEmpty;
     } else if (requestState === "loading" || requestState === "slow") {
         freshnessLine.textContent = requestState === "slow"
-            ? copy.slow + " " + copy.previous + " " + timestamp
-            : copy.updating + " " + updated;
+            ? requestTime + copy.slow + " " + copy.previous + " " + timestamp
+            : requestTime + copy.updating + " " + updated;
         statusLine.textContent = copy.checking;
     } else {
-        freshnessLine.textContent = updated;
+        freshnessLine.textContent = requestTime + (requestState === "unchanged" ? copy.unchanged + " " : "") + updated;
         statusLine.textContent = copy.empty;
     }
 
@@ -251,39 +262,11 @@ languageButton.addEventListener("click", () => {
     renderCurrentView();
 });
 
-async function fetchEvents(signal) {
-    while (true) {
-        const response = await fetch(eventsUrl, { signal });
-        const contentType = response.headers.get("content-type") || "";
-        if (response.ok && contentType.includes("application/json")) {
-            const events = await response.json();
-            if (!isEventList(events)) throw new Error("Expected an event list");
-            return events;
-        }
-        const wakingUp = contentType.includes("text/html") && response.ok;
-        const gatewayUnavailable = [502, 503, 504].includes(response.status)
-            && !contentType.includes("application/json");
-        if (!wakingUp && !gatewayUnavailable) throw new Error("Events request failed");
-        signal.throwIfAborted();
-        await new Promise((resolve, reject) => {
-            const retry = setTimeout(() => {
-                signal.removeEventListener("abort", cancelRetry);
-                resolve();
-            }, 3000);
-
-            function cancelRetry() {
-                clearTimeout(retry);
-                reject(signal.reason);
-            }
-
-            signal.addEventListener("abort", cancelRetry, { once: true });
-        });
-    }
-}
-
-async function loadEvents() {
-    const signal = AbortSignal.timeout(30000);
+async function loadEvents(force = false) {
+    if (refreshButton.disabled) return;
+    if (force) refreshRequestedAt = Date.now();
     refreshButton.disabled = true;
+    refreshFailure = null;
     requestState = "loading";
     renderCurrentView();
 
@@ -293,16 +276,32 @@ async function loadEvents() {
     }, 8000);
 
     try {
-        const events = await fetchEvents(signal);
-        savedSnapshot = { events, fetchedAt: Date.now() };
-        requestState = "fresh";
+        const signal = AbortSignal.timeout(30000);
+        let result = await new Promise((resolve, reject) => {
+            function cancel() { reject(signal.reason); }
+            signal.addEventListener("abort", cancel, { once: true });
+            chrome.runtime.sendMessage({ type: "refresh-events", force }).then(resolve, () => resolve(null))
+                .finally(() => signal.removeEventListener("abort", cancel));
+        });
+        if (result?.error) {
+            refreshFailure = result.error;
+            throw new Error(result.error);
+        }
+        if (!isSnapshot(result?.snapshot)) {
+            result = { snapshot: await fetchEventSnapshot(signal) };
+        }
+        const unchanged = force && savedSnapshot
+            && JSON.stringify(savedSnapshot.events) === JSON.stringify(result.snapshot.events);
+        savedSnapshot = result.snapshot;
+        requestState = unchanged ? "unchanged" : "fresh";
         renderCurrentView();
         try {
             localStorage.setItem(snapshotKey, JSON.stringify(savedSnapshot));
         } catch {
             // The current popup can still use the latest response.
         }
-    } catch {
+    } catch (error) {
+        refreshFailure ||= refreshError(error);
         requestState = savedSnapshot ? "stale" : "error";
         renderCurrentView();
     } finally {
@@ -312,5 +311,20 @@ async function loadEvents() {
 }
 
 applyLanguage();
-refreshButton.addEventListener("click", loadEvents);
-loadEvents();
+refreshButton.addEventListener("click", () => loadEvents(true));
+renderCurrentView();
+chrome.storage.local.get(snapshotKey).then(stored => {
+    const snapshot = stored[snapshotKey];
+    if (isSnapshot(snapshot) && (!savedSnapshot || snapshot.fetchedAt > savedSnapshot.fetchedAt)) {
+        savedSnapshot = snapshot;
+        renderCurrentView();
+    }
+}).catch(() => {}).finally(() => {
+    if (refreshButton.disabled) return;
+    if (savedSnapshot && Date.now() - savedSnapshot.fetchedAt < 60000) {
+        requestState = "fresh";
+        renderCurrentView();
+    } else {
+        loadEvents();
+    }
+});

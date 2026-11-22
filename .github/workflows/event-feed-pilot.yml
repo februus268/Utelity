@@ -2,7 +2,7 @@ name: Event feed pilot
 
 on:
   push:
-    branches: [dev]
+    branches: [main]
     paths:
       - .github/workflows/event-feed-pilot.yml
       - tools/scraper/scraper.py
@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: dev
+          ref: main
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
