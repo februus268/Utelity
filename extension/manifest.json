@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Utelity",
-    "version": "0.2.2",
+    "version": "0.2.3",
     "description": "Xem sự kiện Youth HCMUTE trong trình duyệt.",
     "action": {
         "default_popup": "popup.html",
@@ -12,7 +12,7 @@
         }
     },
     "background": { "service_worker": "background.js", "type": "module" },
-    "permissions": ["storage"],
+    "permissions": ["storage", "alarms"],
     "host_permissions": [
         "https://utelity.onrender.com/*",
         "https://utelity-event-feed-dev.congquyennv123.workers.dev/*"

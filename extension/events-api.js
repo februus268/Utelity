@@ -59,6 +59,16 @@ export function isEventList(events) {
     return Array.isArray(events) && events.every(event => event && typeof event.title === "string");
 }
 
+export function eventCutoff(event) {
+    return Date.parse(event.source === "facebook" ? event.expires_at : event.event_starts_at);
+}
+
+export function eventIdentity(event) {
+    return event.source && event.source_event_id
+        ? JSON.stringify([event.source, event.source_event_id])
+        : null;
+}
+
 export function refreshError(error) {
     if (error?.name === "TimeoutError" || error?.name === "AbortError") return "timeout";
     return ["network", "payload", "server"].includes(error?.message) ? error.message : "error";

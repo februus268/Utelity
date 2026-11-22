@@ -1,4 +1,4 @@
-import { fetchEventSnapshot, isEventList, refreshError } from "./events-api.js";
+import { eventCutoff, eventIdentity, fetchEventSnapshot, isEventList, refreshError } from "./events-api.js";
 
 const refreshButton = document.querySelector("#refresh");
 const eventList = document.querySelector("#events");
@@ -220,10 +220,7 @@ function renderCurrentView() {
     }
 
     const now = Date.now();
-    const events = savedSnapshot.events.filter(event => {
-        const cutoff = event.source === "facebook" ? event.expires_at : event.event_starts_at;
-        return Date.parse(cutoff) > now;
-    });
+    const events = savedSnapshot.events.filter(event => eventCutoff(event) > now);
     eventList.replaceChildren();
     filters.hidden = !events.length;
     eventList.hidden = !events.length;
@@ -248,7 +245,14 @@ function renderCurrentView() {
         statusLine.textContent = copy.empty;
     }
 
-    if (events.length) renderEvents(events, now);
+    if (events.length) {
+        renderEvents(events, now);
+        const displayed = activeFilter === "open"
+            ? events.filter(event => registrationStatus(event, now) === "open")
+            : events;
+        const ids = displayed.map(eventIdentity).filter(Boolean);
+        if (ids.length) chrome.runtime.sendMessage({ type: "events-displayed", ids }).catch(() => {});
+    }
 }
 
 languageButton.addEventListener("click", () => {
