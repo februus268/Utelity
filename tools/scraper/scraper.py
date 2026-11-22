@@ -319,16 +319,21 @@ def discover_browser_posts(url, limit, today):
     return newest_posts(url, dated, today, limit, aliases=owners)
 
 
+def resolve_post_url(url):
+    if not url.startswith(FACEBOOK + "/share/p/"):
+        return url
+    canonical = fetch_html(url).canonical
+    resolved = post_url(canonical) if canonical else None
+    if not resolved or resolved.startswith(FACEBOOK + "/share/p/"):
+        raise ValueError("Could not resolve the share link to a post.")
+    return resolved
+
+
 def read_post(url):
     url = post_url(url)
     if url is None:
         raise ValueError("Expected a Facebook public post or share link.")
-    if "/share/p/" in url:
-        canonical = fetch_html(url).canonical
-        resolved = post_url(canonical) if canonical else None
-        if not resolved or "/share/p/" in resolved:
-            raise ValueError("Could not resolve the share link to a post.")
-        url = resolved
+    url = resolve_post_url(url)
     query = urlencode({"href": url, "show_text": "true", "width": 500})
     frame = fetch_html(FACEBOOK + "/plugins/post.php?" + query)
     text = frame.content()
@@ -522,12 +527,13 @@ def collect_posts(urls, errors, *, state, now, submitted=(), review=None):
                 (seen_key, today),
             ).fetchone():
                 continue
-            post = read_post(canonical)
+            source_url = resolve_post_url(canonical) if is_submitted else canonical
+            post = read_post(source_url)
             state.executemany(
                 "INSERT OR REPLACE INTO scraper_seen VALUES (?, ?)",
                 ((key, today) for key in {seen_key, canonical, post["post_url"]}),
             )
-            if is_submitted and facebook_owner(post["post_url"]) != facebook_owner(canonical):
+            if is_submitted and facebook_owner(post["post_url"]) != facebook_owner(source_url):
                 if review is not None:
                     review.append({"url": canonical, "reason": "source_unconfirmed"})
                 continue
@@ -619,10 +625,11 @@ def main():
         try:
             values = json.loads(args.submissions.read_text(encoding="utf-8"))
             if not isinstance(values, list) or any(
-                not isinstance(url, str) or post_url(url) != url or facebook_owner(url) != "faeteam.hcmute"
+                not isinstance(url, str) or post_url(url) != url
+                or not re.fullmatch(r"/(?:[a-z0-9._-]+/(?:posts|permalink)|share/p)/[A-Za-z0-9]+/", urlsplit(url).path)
                 for url in values
             ):
-                raise ValueError("Expected canonical URLs from the pilot fanpage.")
+                raise ValueError("Expected canonical Facebook post or share URLs.")
             submitted = set(values)
         except (OSError, ValueError) as error:
             parser.error(str(error))
