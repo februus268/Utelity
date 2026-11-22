@@ -2,6 +2,25 @@
 
 Utelity là tiện ích trình duyệt dành cho sinh viên HCM-UTE. Kho này chứa mã phát triển của extension, API, bộ thu thập sự kiện và trang gửi sự kiện. Người dùng có thể tải bản cài và gửi góp ý tại [Utelity-Releases](https://github.com/februus268/Utelity-Releases).
 
+## Kiến trúc
+
+```mermaid
+flowchart LR
+    Facebook["Fanpage công khai"] --> Scraper["Scraper trên GitHub Actions"]
+    Partner["Khoa và CLB"] --> Form["Form gửi sự kiện · Cloudflare Worker"]
+    Form --> Queue["Hàng chờ trong KV"]
+    Queue --> Scraper
+    Scraper --> State["Trạng thái SQLite"]
+    State --> Export["Xuất và hợp nhất sự kiện"]
+    Youth["API Youth HCMUTE"] --> Export
+    Export --> Feed["Feed JSON trong KV"]
+    Feed --> Worker["Cloudflare Worker · GET /events"]
+    Worker -->|"Feed còn mới"| Extension["Extension Utelity"]
+    Youth --> Render["FastAPI trên Render"]
+    Render -->|"Khi feed không dùng được"| Extension
+    Extension <-->|"Danh sách tải thành công gần nhất"| Cache["Bộ nhớ đệm trình duyệt"]
+```
+
 ## Luồng hoạt động
 
 1. GitHub Actions thu thập các nguồn công khai trong [danh mục nguồn](docs/product/source-inventory.md) và đọc hàng chờ link do đối tác gửi. Scraper giữ sự kiện có quyền lợi đã xác nhận và mốc còn hiệu lực. Link thiếu dữ kiện được ghi vào báo cáo để kiểm tra.
