@@ -507,7 +507,7 @@ def prune_state(connection, now):
     return {"expired_events": events, "old_post_ids": seen}
 
 
-def collect_posts(urls, errors, *, state, now):
+def collect_posts(urls, errors, *, state, now, submitted=(), review=None):
     today = now.date().isoformat()
     results = {}
     for url in dict.fromkeys(urls):
@@ -515,22 +515,34 @@ def collect_posts(urls, errors, *, state, now):
             canonical = post_url(url)
             if not canonical:
                 raise ValueError("Expected a Facebook public post or share link.")
+            is_submitted = url in submitted
+            seen_key = f"submission:{canonical}" if is_submitted else canonical
             if state.execute(
                 "SELECT 1 FROM scraper_seen WHERE post_url = ? AND last_seen_on = ?",
-                (canonical, today),
+                (seen_key, today),
             ).fetchone():
                 continue
             post = read_post(canonical)
             state.executemany(
                 "INSERT OR REPLACE INTO scraper_seen VALUES (?, ?)",
-                ((key, today) for key in {canonical, post["post_url"]}),
+                ((key, today) for key in {seen_key, canonical, post["post_url"]}),
             )
-            if post["published_on"] != today:
+            if is_submitted and facebook_owner(post["post_url"]) != facebook_owner(canonical):
+                if review is not None:
+                    review.append({"url": canonical, "reason": "source_unconfirmed"})
+                continue
+            if is_submitted and not post["published_on"]:
+                if review is not None:
+                    review.append({"url": canonical, "reason": "publication_date_unknown"})
+                continue
+            if not is_submitted and post["published_on"] != today:
                 continue
             expires_at = event_expiry(post)
             post["benefit"] = confirmed_benefits(post["text"])
             if post["benefit"] and expires_at and expires_at > now:
                 results[post["post_url"]] = retain_post(state, post, expires_at)
+            elif is_submitted and review is not None and (expires_at is None or not post["benefit"]):
+                review.append({"url": canonical, "reason": "event_details_unconfirmed"})
         except (ValueError, URLError, TimeoutError) as error:
             errors.append({"url": url, "error": str(error)})
     return list(results.values())
@@ -539,6 +551,25 @@ def collect_posts(urls, errors, *, state, now):
 def inspect_post(url):
     post = read_post(url)
     return {field: post[field] for field in ("post_url", "published_at", "published_on")}
+
+
+def inspect_oembed(url):
+    permalink = post_url(url)
+    if not permalink:
+        raise ValueError("Expected the URL of a Facebook post for oEmbed.")
+    endpoint = "https://graph.facebook.com/v27.0/oembed_post"
+    query = urlencode({"url": permalink, "omitscript": "true"})
+    request = Request(f"{endpoint}?{query}", headers={"Accept": "application/json"})
+    with urlopen(request, timeout=10) as response:
+        raw = response.read(65_537)
+    if len(raw) > 65_536:
+        raise ValueError("oEmbed response exceeded the size limit.")
+    data = json.loads(raw)
+    html = data.get("html") if isinstance(data, dict) else None
+    if not isinstance(html, str) or not html.strip():
+        raise ValueError("oEmbed did not return embeddable HTML.")
+    return {"post_url": permalink, "provider": data.get("provider_name"),
+            "fields": sorted(data), "embed_html_bytes": len(html.encode("utf-8"))}
 
 
 def main():
@@ -550,7 +581,19 @@ def main():
     parser.add_argument("--output", type=Path, help="Write JSON to a file instead of stdout")
     parser.add_argument("--state", type=Path, default=Path(__file__).with_name("scraper.sqlite3"),
                         help="Local SQLite file for deduplication and retention")
+    parser.add_argument("--inspect-oembed", help="Test metadata for one public post without a token")
+    parser.add_argument("--submissions", type=Path, help="JSON list of approved-source submission URLs")
     args = parser.parse_args()
+    if args.inspect_oembed is not None:
+        if args.inspect_post is not None or args.post or args.page:
+            parser.error("--inspect-oembed runs separately from collection.")
+        try:
+            print(json.dumps(inspect_oembed(args.inspect_oembed), ensure_ascii=False, indent=2))
+        except (OSError, ValueError) as error:
+            print(str(error), file=sys.stderr)
+            return 2
+        return 0
+
     if args.inspect_post is not None:
         if args.page or args.post or args.output:
             parser.error("--inspect-post runs separately from collection.")
@@ -571,7 +614,19 @@ def main():
         if not pages:
             parser.error("No Facebook Pages found in the source inventory.")
     today = datetime.now(VIETNAM).date()
-    posts = list(args.post)
+    submitted = set()
+    if args.submissions is not None:
+        try:
+            values = json.loads(args.submissions.read_text(encoding="utf-8"))
+            if not isinstance(values, list) or any(
+                not isinstance(url, str) or post_url(url) != url or facebook_owner(url) != "faeteam.hcmute"
+                for url in values
+            ):
+                raise ValueError("Expected canonical URLs from the pilot fanpage.")
+            submitted = set(values)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+    posts = sorted(submitted) + list(args.post)
     sources, errors = [], []
     for url in dict.fromkeys(pages):
         try:
@@ -586,10 +641,10 @@ def main():
         except (ValueError, URLError, TimeoutError) as error:
             errors.append({"url": url, "error": str(error)})
     now = datetime.now(VIETNAM)
-    data = {"sources": sources, "errors": errors}
+    data = {"sources": sources, "errors": errors, "submissions": len(submitted), "needs_review": []}
     with closing(open_state(args.state)) as state, state:
         data["cleanup"] = prune_state(state, now)
-        data["posts"] = collect_posts(posts, errors, state=state, now=now)
+        data["posts"] = collect_posts(posts, errors, state=state, now=now, submitted=submitted, review=data["needs_review"])
         cleanup = prune_state(state, datetime.now(VIETNAM))
         for key, count in cleanup.items():
             data["cleanup"][key] += count

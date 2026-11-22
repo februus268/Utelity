@@ -38,3 +38,12 @@ Worker trong `event-feed-worker.mjs` đọc khóa `public-events` từ KV bindin
 ## Nhận diện link bài và ngày đăng
 
 Bộ đọc tham khảo cách tách mã trang, link bài và thời điểm đăng của [kevinzg/facebook-scraper](https://github.com/kevinzg/facebook-scraper). Utelity dùng metadata công khai để xác nhận mã số thuộc đúng fanpage, ưu tiên timestamp có cấu trúc ở cạnh link bài, và dùng khung nhúng để xác nhận khi cần. Các giao diện mobile cũ, dữ liệu nội bộ và cookie tài khoản không được dùng. Nguồn yêu cầu đăng nhập được ghi riêng trong báo cáo.
+
+## Thử oEmbed
+
+Chạy `python -m tools.scraper.scraper --inspect-oembed "URL_BAI_CONG_KHAI"` từ thư mục gốc repo. Lệnh kiểm tra metadata và kích thước mã nhúng từ Facebook oEmbed, không cần token. Kết quả dùng để thử khả năng nhúng bài đã có URL. Tác vụ lên lịch vẫn dùng bộ phát hiện bài hiện tại.
+
+
+## Form đối tác thử nghiệm
+
+Worker phục vụ `/submit-event` cho FAE Team HCMUTE khi có Worker Secret `SUBMISSION_INVITE_CODE`. Admin dùng mã mời và URL bài công khai dạng `/faeteam.hcmute/posts/…`. Link chờ được lưu trong KV trong 7 ngày. Tác vụ hiện có đọc link gửi ở lượt tiếp theo, xác nhận nguồn và áp dụng cùng bộ lọc điểm/hạn. Bài đã đăng trước đó vẫn có thể được nhập khi còn hạn. Mục `needs_review` trong báo cáo chứa link cần người vận hành kiểm tra, không được đưa vào API công khai. Giữ mã mời ngoài repository và chỉ gửi riêng cho người phụ trách sau khi họ đồng ý tham gia.
