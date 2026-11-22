@@ -51,10 +51,16 @@ jobs:
             404) rm "$RUNNER_TEMP/events.sqlite3" ;;
             *) echo "::error::Could not restore scraper state (HTTP $code)"; exit 1 ;;
           esac
+      - name: Read partner form submissions
+        env:
+          KV_TOKEN: ${{ secrets.CLOUDFLARE_KV_TOKEN }}
+          KV_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          KV_NAMESPACE: ${{ vars.CLOUDFLARE_KV_NAMESPACE_ID }}
+        run: python -m tools.scraper.submissions "$RUNNER_TEMP/submissions.json"
       - name: Collect the public pages in the source inventory
         run: |
           scrape_status=0
-          python -m tools.scraper.scraper --state "$RUNNER_TEMP/events.sqlite3" --output "$RUNNER_TEMP/scrape-report.json" || scrape_status=$?
+          python -m tools.scraper.scraper --state "$RUNNER_TEMP/events.sqlite3" --submissions "$RUNNER_TEMP/submissions.json" --output "$RUNNER_TEMP/scrape-report.json" || scrape_status=$?
           cat "$RUNNER_TEMP/scrape-report.json"
           if [[ "$scrape_status" != 0 && "$scrape_status" != 2 ]]; then exit "$scrape_status"; fi
           python - "$RUNNER_TEMP/scrape-report.json" <<'PYTHON'
@@ -69,7 +75,7 @@ jobs:
           checked = {source["page_url"] for source in report["sources"]}
           checked.update(error["url"] for error in report["errors"] if error["url"] in expected)
           readable = {source["page_url"] for source in report["sources"] if source["status"] == "ok"}
-          if checked != expected or not readable:
+          if checked != expected or not (readable or report["submissions"]):
               sys.exit("Inventory scan was incomplete or no timeline was readable.")
           print(f"Checked {len(checked)} inventory sources; {len(readable)} timelines readable.")
           if readable != expected or report["errors"]:
