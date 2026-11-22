@@ -1,7 +1,7 @@
 {
     "manifest_version": 3,
     "name": "Utelity",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "description": "Xem sự kiện Youth HCMUTE trong trình duyệt.",
     "action": {
         "default_popup": "popup.html",
