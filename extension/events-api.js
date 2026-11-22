@@ -3,22 +3,25 @@ const feedUrl = "https://utelity-event-feed-dev.congquyennv123.workers.dev/event
 
 export async function fetchEventSnapshot(signal) {
     try {
-        const feedSignal = AbortSignal.any([signal, AbortSignal.timeout(2500)]);
+        const feedSignal = AbortSignal.any([signal, AbortSignal.timeout(7000)]);
         const response = await fetch(feedUrl, { signal: feedSignal, cache: "no-store" });
         if (response.ok) {
             const feed = await response.json();
             const generatedAt = Date.parse(feed?.generated_at);
             const fetchedAt = Date.now();
-            if (isEventList(feed?.events) && generatedAt <= fetchedAt
-                && fetchedAt - generatedAt <= 60 * 60 * 1000) {
-                return { events: feed.events, generatedAt, fetchedAt };
+            const serverTime = Date.parse(response.headers.get("date"));
+            const feedAge = (Number.isFinite(serverTime) ? serverTime : fetchedAt) - generatedAt;
+            if (isEventList(feed?.events) && Number.isFinite(feedAge)
+                && feedAge >= -60_000 && feedAge <= 60 * 60 * 1000) {
+                const events = youthEvents(feed.events);
+                if (events.length || !feed.events.length) return { events, generatedAt, fetchedAt };
             }
         }
     } catch {
         signal.throwIfAborted();
     }
     signal.throwIfAborted();
-    const events = await fetchRenderEvents(signal);
+    const events = youthEvents(await fetchRenderEvents(signal));
     return { events, fetchedAt: Date.now() };
 }
 
@@ -55,12 +58,16 @@ async function fetchRenderEvents(signal) {
     }
 }
 
+function youthEvents(events) {
+    return events.filter(event => event.source === "youth_hcmute");
+}
+
 export function isEventList(events) {
     return Array.isArray(events) && events.every(event => event && typeof event.title === "string");
 }
 
 export function eventCutoff(event) {
-    return Date.parse(event.source === "facebook" ? event.expires_at : event.event_starts_at);
+    return Date.parse(event.event_starts_at);
 }
 
 export function eventIdentity(event) {

@@ -3,6 +3,7 @@ import { eventCutoff, eventIdentity, fetchEventSnapshot, isEventList, refreshErr
 const snapshotKey = "utelity.events.snapshot.v1";
 const seenKey = "utelity.events.seen.v1";
 const alarmName = "utelity-check-events";
+const alarmPeriod = 1;
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
 
 let pendingRefresh;
@@ -17,7 +18,7 @@ function updateBadge({ snapshot, displayed = [] } = {}) {
 
         const now = Date.now();
         const upcoming = current.events
-            .filter(event => eventIdentity(event) && eventCutoff(event) > now);
+            .filter(event => event.source === "youth_hcmute" && eventIdentity(event) && eventCutoff(event) > now);
         const baseline = isEventList(stored[snapshotKey]?.events) ? stored[snapshotKey] : current;
         const previous = stored[seenKey] ?? Object.fromEntries(
             baseline.events.filter(event => eventIdentity(event) && eventCutoff(event) > now)
@@ -68,8 +69,9 @@ async function checkForEvents() {
 }
 
 async function initializeBadge() {
-    if (!await chrome.alarms.get(alarmName)) {
-        await chrome.alarms.create(alarmName, { periodInMinutes: 5 });
+    const alarm = await chrome.alarms.get(alarmName);
+    if (alarm?.periodInMinutes !== alarmPeriod) {
+        await chrome.alarms.create(alarmName, { periodInMinutes: alarmPeriod });
     }
     await updateBadge().catch(() => {});
     await checkForEvents();

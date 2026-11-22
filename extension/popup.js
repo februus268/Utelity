@@ -220,7 +220,7 @@ function renderCurrentView() {
     }
 
     const now = Date.now();
-    const events = savedSnapshot.events.filter(event => eventCutoff(event) > now);
+    const events = savedSnapshot.events.filter(event => event.source === "youth_hcmute" && eventCutoff(event) > now);
     eventList.replaceChildren();
     filters.hidden = !events.length;
     eventList.hidden = !events.length;
