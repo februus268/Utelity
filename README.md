@@ -67,5 +67,6 @@ Cài Chromium qua `python -m playwright install --no-shell chromium` trong môi 
 
 - Phát triển trên `dev`, chạy kiểm thử và đưa thay đổi đã xác minh sang `main`. Workflow xuất feed lấy mã từ `main`.
 - Worker cần binding `EVENT_FEED` và secret `SUBMISSION_INVITE_CODE`. Workflow cần secret `CLOUDFLARE_KV_TOKEN` cùng hai biến `CLOUDFLARE_ACCOUNT_ID` và `CLOUDFLARE_KV_NAMESPACE_ID`. Lưu giá trị trong phần cấu hình dịch vụ tương ứng.
-- Đồng bộ phiên bản trong `extension/manifest.json` trước khi phát hành. Đóng ZIP từ đúng cây `extension/` của commit đã kiểm thử và kiểm tra `manifest.json` ở gốc ZIP.
+- Form đối tác nằm tại [Gửi sự kiện](https://utelity-event-feed-dev.congquyennv123.workers.dev/submit-event). Gửi mã mời riêng cho người phụ trách.
+- Đồng bộ phiên bản trong `extension/manifest.json` trước khi phát hành. Chạy `./tools/package-extension.ps1 -Ref main` từ PowerShell có Git, Node.js và pnpm. Script đóng ZIP từ commit được chọn và dùng Terser rút gọn JavaScript mà không xuất source map. Thử nạp gói vừa tạo trước khi đăng.
 - Đưa ZIP, hướng dẫn, hình giao diện và ghi chú dành cho người dùng lên [Utelity-Releases](https://github.com/februus268/Utelity-Releases). Dùng Issues tại đó để nhận góp ý.
