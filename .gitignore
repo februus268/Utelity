@@ -4,3 +4,6 @@ __pycache__/
 *.py[cod]
 /tools/scraper/*.sqlite3*
 /tools/scraper/posts.json
+
+/submit-events-invite-code.txt
+/submit-events-code.txt

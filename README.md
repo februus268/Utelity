@@ -1,92 +1,72 @@
-<p align="center">
-  <img src="extension/icons/wordmark.png" width="180" height="54" alt="Logo Utelity">
-</p>
+# Utelity
 
-<h1 align="center">Utelity</h1>
-
-<p align="center">
-  Xem sự kiện sắp diễn ra của HCM-UTE và tìm hoạt động còn mở đăng ký ngay trên Microsoft Edge.
-</p>
-
-## Giao diện
-
-| Danh sách sự kiện | Khi nguồn dữ liệu tạm thời không phản hồi |
-| :---: | :---: |
-| <img src="docs/images/popup-events.png" width="300" alt="Popup Utelity hiển thị bộ lọc và sự kiện theo trạng thái đăng ký"> | <img src="docs/images/popup-offline.png" width="300" alt="Popup Utelity hiển thị dữ liệu đã lưu và thông báo dữ liệu cũ"> |
-
-Ảnh bên trái là popup Utelity trên Edge với sự kiện từ Youth HCMUTE. Ảnh bên phải minh họa trạng thái hiển thị dữ liệu đã lưu khi nguồn tạm thời không phản hồi.
-
-## Utelity làm gì?
-
-- Hiển thị sự kiện đã được Youth HCMUTE duyệt, đang hoạt động và chưa bắt đầu.
-- Nhóm sự kiện theo trạng thái đăng ký. Bộ lọc **Đang mở đăng ký** đưa người dùng đến ngay các hoạt động còn có thể đăng ký.
-- Hiển thị quyền lợi, ngày diễn ra và link đăng ký, thể lệ hoặc thông báo gốc khi nguồn cung cấp. Sau hạn đăng ký, popup ẩn nút đăng ký.
-- Lưu danh sách tải thành công gần nhất trên trình duyệt và ghi rõ khi đang hiển thị dữ liệu cũ.
-
-## Cài thử trên Edge
-
-1. Mở [GitHub Releases](https://github.com/februus268/Utelity/releases), chọn bản muốn thử, chẳng hạn [Utelity 0.2.1 Beta](https://github.com/februus268/Utelity/releases/tag/v0.2.1-beta).
-2. Trong **Assets**, tải file ZIP Utelity đính kèm (ví dụ `Utelity-0.2.1-beta.zip`) và giải nén.
-3. Mở `edge://extensions`, bật **Developer mode** rồi chọn **Load unpacked**.
-4. Chọn thư mục vừa giải nén chứa `manifest.json`, rồi mở Utelity từ menu tiện ích.
-
-Popup mặc định gọi [API công khai trên Render](https://utelity.onrender.com/events). Người dùng thử không cần cài Python hay cấu hình Neon. Nếu API trả danh sách rỗng, popup sẽ hiện trạng thái chưa có sự kiện.
+Utelity là tiện ích trình duyệt dành cho sinh viên HCM-UTE. Kho này chứa mã phát triển của extension, API, bộ thu thập sự kiện và trang gửi sự kiện. Người dùng có thể tải bản cài và gửi góp ý tại [Utelity-Releases](https://github.com/februus268/Utelity-Releases).
 
 ## Kiến trúc
 
 ```mermaid
 flowchart LR
-    A["Popup trên Edge"] -->|"GET /events"| B["FastAPI trên Render"]
-    B --> C["Bộ đọc và chuẩn hóa Youth HCMUTE"]
-    C --> D["API Youth HCMUTE"]
-    A --- E["Bản lưu gần nhất trên Edge"]
+    Facebook["Fanpage công khai"] --> Scraper["Scraper trên GitHub Actions"]
+    Partner["Khoa và CLB"] --> Form["Form gửi sự kiện · Cloudflare Worker"]
+    Form --> Queue["Hàng chờ trong KV"]
+    Queue --> Scraper
+    Scraper --> State["Trạng thái SQLite"]
+    State --> Export["Xuất và hợp nhất sự kiện"]
+    Youth["API Youth HCMUTE"] --> Export
+    Export --> Feed["Feed JSON trong KV"]
+    Feed --> Worker["Cloudflare Worker · GET /events"]
+    Worker -->|"Feed còn mới"| Extension["Extension Utelity"]
+    Youth --> Render["FastAPI trên Render"]
+    Render -->|"Khi feed không dùng được"| Extension
+    Extension <-->|"Danh sách tải thành công gần nhất"| Cache["Bộ nhớ đệm trình duyệt"]
 ```
 
-Khi mở popup hoặc bấm **Tải lại**, extension lấy danh sách qua Render. Backend đọc Youth HCMUTE và dùng bộ nhớ đệm 30 giây để giảm số lần gọi nguồn. Render có thể phản hồi chậm ở lần đầu sau một thời gian không hoạt động. Popup giữ danh sách lưu trước đó trong lúc chờ.
+## Luồng hoạt động
 
-## Cấu trúc dự án
+1. GitHub Actions thu thập các nguồn công khai trong [danh mục nguồn](docs/product/source-inventory.md) và đọc hàng chờ link do đối tác gửi. Scraper giữ sự kiện có quyền lợi đã xác nhận và mốc còn hiệu lực. Link thiếu dữ kiện được ghi vào báo cáo để kiểm tra.
+2. Bộ xuất kết hợp dữ liệu với Youth HCMUTE, ưu tiên Youth khi trùng sự kiện, rồi ghi feed JSON và trạng thái SQLite vào Cloudflare KV.
+3. Extension ưu tiên feed Cloudflare nếu dữ liệu được tạo trong vòng một giờ. Nếu feed không dùng được, extension gọi API FastAPI trên Render. Popup hiển thị bản lưu gần nhất trong lúc tải và báo rõ khi tải lại thất bại.
+4. Trang `/submit-event` trên Worker dùng mã mời để đưa link Facebook công khai vào hàng chờ. Tác vụ tiếp theo xác định bài gốc và kiểm tra nguồn trước khi xét nội dung.
 
-| Vị trí | Trách nhiệm |
+## Cấu trúc repository
+
+| Đường dẫn | Vai trò |
 | --- | --- |
-| [extension/](extension/) | Popup, kiểu giao diện, manifest, biểu tượng và logic gọi API. |
-| [utelity/api.py](utelity/api.py) | FastAPI, phản hồi công khai của `GET /events` và bộ nhớ đệm. |
-| [utelity/youth_hcmute.py](utelity/youth_hcmute.py) | Đọc các trang sự kiện, lọc thời điểm bắt đầu và chuẩn hóa dữ liệu. |
-| [utelity/event_store.py](utelity/event_store.py) | Công cụ xem trước và nhập sự kiện theo yêu cầu. |
-| [database/schema.sql](database/schema.sql) | Schema PostgreSQL từ giai đoạn lưu sự kiện. Luồng hiển thị hiện tại đọc trực tiếp Youth HCMUTE. |
-| [tests/](tests/) | Kiểm thử Python và JSON giả lập. |
-| [docs/](docs/) | Yêu cầu sản phẩm, danh mục nguồn và ghi chú khảo sát API. |
+| [extension/](extension/) | Gói Manifest V3. `popup.html`, `popup.css` và `popup.js` quản lý giao diện hai ngôn ngữ, bộ lọc, thời hạn và trạng thái tải. |
+| [extension/background.js](extension/background.js) | Service worker gom các yêu cầu tải đồng thời, chia sẻ bản lưu qua `chrome.storage.local`. |
+| [extension/events-api.js](extension/events-api.js) | Chọn feed Cloudflare hoặc API dự phòng, kiểm tra định dạng phản hồi và giới hạn thời gian tải. |
+| [extension/manifest.json](extension/manifest.json) | Phiên bản, quyền lưu trữ, máy chủ được gọi và biểu tượng trong `extension/icons/`. |
+| [utelity/api.py](utelity/api.py) | API `GET /events`, lọc và hợp nhất dữ liệu Youth với sự kiện Facebook còn hiệu lực. |
+| [utelity/youth_hcmute.py](utelity/youth_hcmute.py) | Đọc phân trang Youth, chuẩn hóa quyền lợi, ngày giờ và link đăng ký hoặc thể lệ. |
+| [utelity/event_store.py](utelity/event_store.py) và [database/](database/) | Công cụ nhập sự kiện và schema PostgreSQL dùng cho luồng lưu trữ riêng. |
+| [tools/scraper/scraper.py](tools/scraper/scraper.py) | Đọc fanpage bằng Chromium, xử lý bài gửi, lọc sự kiện và lưu trạng thái SQLite. |
+| [tools/scraper/submissions.py](tools/scraper/submissions.py) | Đọc URL gửi qua form từ Cloudflare KV để chuyển vào lượt thu thập. |
+| [tools/scraper/export_feed.py](tools/scraper/export_feed.py) | Tạo snapshot công khai có `generated_at` và `events`. |
+| [tools/scraper/event-feed-worker.mjs](tools/scraper/event-feed-worker.mjs) | Worker phục vụ `/events` và form `/submit-event` tiếng Việt/Anh. |
+| [.github/workflows/event-feed-pilot.yml](.github/workflows/event-feed-pilot.yml) | Tác vụ thu thập, xuất báo cáo và cập nhật KV mỗi 30 phút. |
+| [tests/](tests/), [tools/scraper/test_scraper.py](tools/scraper/test_scraper.py) | Bộ kiểm thử chuẩn hóa Youth và xử lý bài Facebook. |
+| [docs/](docs/) | Yêu cầu, danh mục nguồn, ghi chú khảo sát và ảnh giao diện. |
 
-## Chạy backend trên máy
+## Chạy và kiểm thử trên máy
 
-Các lệnh dưới đây dùng PowerShell tại thư mục gốc repo. Môi trường dự án đã được kiểm thử với Python 3.13.
+Chạy từ thư mục gốc với Python 3.13. API đọc sự kiện Youth không yêu cầu kết nối PostgreSQL.
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt -r tools/scraper/requirements.txt
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
+.\.venv\Scripts\python.exe -m unittest discover -s tools/scraper -p test_scraper.py -v
 .\.venv\Scripts\python.exe -m uvicorn utelity.api:app --reload
 ```
 
-Mở [API sự kiện](http://127.0.0.1:8000/events) để xem JSON hoặc [Swagger UI](http://127.0.0.1:8000/docs) để gọi thử. Nếu muốn popup gọi bản local, đổi `eventsUrl` trong `extension/popup.js` thành `http://127.0.0.1:8000/events`, khai báo `http://127.0.0.1/*` trong `host_permissions` của manifest và reload extension.
+Kiểm tra `http://127.0.0.1:8000/events` và tài liệu API tại `/docs`. Để thử extension, nạp thư mục `extension/` bằng **Load unpacked** trong Edge hoặc Chrome. Manifest và `events-api.js` xác định các endpoint mà bản cài sẽ gọi.
 
-### Kiểm thử và xem trước dữ liệu
+Cài Chromium qua `python -m playwright install --no-shell chromium` trong môi trường dự án nếu chạy scraper thật. Xem [hướng dẫn scraper](tools/scraper/README.md) để chạy thu thập và đọc báo cáo.
 
-```powershell
-.\.venv\Scripts\python.exe -m unittest discover -s tests -v
-.\.venv\Scripts\python.exe -X utf8 -m utelity.event_store tests/fixtures/youth_hcmute_pages.json --dry-run
-```
+## Vận hành và phát hành
 
-Lệnh `--dry-run` chuẩn hóa dữ liệu mẫu và cho biết sự kiện nào đủ điều kiện xuất hiện. Lệnh này chạy offline và không ghi vào Neon.
-
-## Phạm vi của bản demo
-
-Danh sách hiện lấy từ [Youth HCMUTE](https://youth.hcmute.edu.vn/). Các kênh khoa và CLB đang được khảo sát trong [danh mục nguồn](docs/product/source-inventory.md).
-
-## Góp ý cho Utelity
-
-Bạn có thể [gửi phản hồi trên GitHub Issues](https://github.com/februus268/Utelity/issues/new) nếu gặp lỗi, thấy thiếu sự kiện hoặc có ý tưởng giúp Utelity hữu ích hơn cho sinh viên HCM-UTE.
-
-- **Báo lỗi:** ghi phiên bản Utelity và trình duyệt, các bước gặp lỗi, kết quả mong đợi và kết quả thực tế. Đính kèm ảnh chụp màn hình nếu hữu ích.
-- **Báo thiếu sự kiện hoặc sai thông tin:** gửi tên sự kiện và link thông báo gốc để mình đối chiếu.
-- **Đề xuất tính năng:** mô tả việc bạn đang muốn làm và chỗ Utelity có thể giúp bạn dễ hơn.
-
-Cảm ơn bạn đã dùng thử và giúp mình cải thiện Utelity.
+- Phát triển trên `dev`, chạy kiểm thử và đưa thay đổi đã xác minh sang `main`. Workflow xuất feed lấy mã từ `main`.
+- Worker cần binding `EVENT_FEED` và secret `SUBMISSION_INVITE_CODE`. Workflow cần secret `CLOUDFLARE_KV_TOKEN` cùng hai biến `CLOUDFLARE_ACCOUNT_ID` và `CLOUDFLARE_KV_NAMESPACE_ID`. Lưu giá trị trong phần cấu hình dịch vụ tương ứng.
+- Form đối tác nằm tại [Gửi sự kiện](https://utelity-event-feed-dev.congquyennv123.workers.dev/submit-event). Gửi mã mời riêng cho người phụ trách.
+- Đồng bộ phiên bản trong `extension/manifest.json` trước khi phát hành. Chạy `./tools/package-extension.ps1 -Ref main` từ PowerShell có Git, Node.js và pnpm. Script đóng ZIP từ commit được chọn và dùng Terser rút gọn JavaScript mà không xuất source map. Thử nạp gói vừa tạo trước khi đăng.
+- Đưa ZIP, hướng dẫn, hình giao diện và ghi chú dành cho người dùng lên [Utelity-Releases](https://github.com/februus268/Utelity-Releases). Dùng Issues tại đó để nhận góp ý.
