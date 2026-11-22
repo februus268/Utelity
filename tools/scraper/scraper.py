@@ -22,17 +22,22 @@ DATE = re.compile(r"\b(\d{1,2})[/-](\d{1,2})[/-](20\d{2})\b")
 CLOCK = re.compile(r"\b([01]?\d|2[0-3])(?:[:hHgG]([0-5]\d)|[hHgG](?!\d))\b")
 
 
+SHARED_POST_PATH = re.compile(r"/share/[pr]/[A-Za-z0-9]+/?")
+REEL_PATH = re.compile(r"/reel/([0-9]+)/?")
+SUBMISSION_PATH = re.compile(r"/[a-z0-9._-]+/(?:posts|permalink|videos)/[A-Za-z0-9]+/")
+
+
 def post_url(value):
     parts = urlsplit(urljoin(FACEBOOK, value))
     if parts.scheme != "https" or parts.netloc.lower() not in HOSTS:
         return None
     path = parts.path.rstrip("/")
-    if re.fullmatch(r"/[^/]+/(?:posts|permalink)/[^/]+", path):
+    if re.fullmatch(r"/[^/]+/(?:posts|permalink|videos)/[^/]+", path):
         return FACEBOOK + path + "/"
     if re.fullmatch(r"/[^/]+/posts/[^/]+/[^/]+", path):
         owner, _, _, post_id = path.strip("/").split("/")
         return f"{FACEBOOK}/{owner}/posts/{post_id}/"
-    if re.fullmatch(r"/share/p/[A-Za-z0-9]+", path):
+    if SHARED_POST_PATH.fullmatch(path) or REEL_PATH.fullmatch(path):
         return FACEBOOK + path + "/"
     if path in {"/story.php", "/permalink.php"}:
         query = parse_qs(parts.query)
@@ -153,6 +158,7 @@ def fetch_html(url):
         if len(raw) > 2_000_000:
             raise ValueError("Response exceeded the HTML size limit.")
     parser = EmbedParser()
+    parser.response_url = parts.geturl()
     parser.feed(raw.decode("utf-8", errors="replace"))
     return parser
 
@@ -320,13 +326,23 @@ def discover_browser_posts(url, limit, today):
 
 
 def resolve_post_url(url):
-    if not url.startswith(FACEBOOK + "/share/p/"):
+    if not SHARED_POST_PATH.fullmatch(urlsplit(url).path):
         return url
-    canonical = fetch_html(url).canonical
-    resolved = post_url(canonical) if canonical else None
-    if not resolved or resolved.startswith(FACEBOOK + "/share/p/"):
-        raise ValueError("Could not resolve the share link to a post.")
-    return resolved
+    page = fetch_html(url)
+    for candidate in (page.canonical, getattr(page, "response_url", None)):
+        resolved = post_url(candidate) if candidate else None
+        if resolved and not SHARED_POST_PATH.fullmatch(urlsplit(resolved).path):
+            return resolved
+    raise ValueError("Could not resolve the share link to a post.")
+
+
+def matches_submitted_source(original, reported):
+    original_path = urlsplit(original).path
+    reported_path = urlsplit(reported).path
+    if REEL_PATH.fullmatch(original_path) or REEL_PATH.fullmatch(reported_path):
+        # Reel URLs do not identify a fanpage. Match the video ID instead.
+        return original_path.rstrip("/").split("/")[-1] == reported_path.rstrip("/").split("/")[-1]
+    return facebook_owner(original) == facebook_owner(reported)
 
 
 def read_post(url):
@@ -533,7 +549,7 @@ def collect_posts(urls, errors, *, state, now, submitted=(), review=None):
                 "INSERT OR REPLACE INTO scraper_seen VALUES (?, ?)",
                 ((key, today) for key in {seen_key, canonical, post["post_url"]}),
             )
-            if is_submitted and facebook_owner(post["post_url"]) != facebook_owner(source_url):
+            if is_submitted and not matches_submitted_source(source_url, post["post_url"]):
                 if review is not None:
                     review.append({"url": canonical, "reason": "source_unconfirmed"})
                 continue
@@ -626,7 +642,9 @@ def main():
             values = json.loads(args.submissions.read_text(encoding="utf-8"))
             if not isinstance(values, list) or any(
                 not isinstance(url, str) or post_url(url) != url
-                or not re.fullmatch(r"/(?:[a-z0-9._-]+/(?:posts|permalink)|share/p)/[A-Za-z0-9]+/", urlsplit(url).path)
+                or not any(pattern.fullmatch(urlsplit(url).path) for pattern in (
+                    SUBMISSION_PATH, SHARED_POST_PATH, REEL_PATH
+                ))
                 for url in values
             ):
                 raise ValueError("Expected canonical Facebook post or share URLs.")
