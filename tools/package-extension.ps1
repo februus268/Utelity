@@ -13,14 +13,14 @@ $sourceZip = Join-Path $staging 'source.zip'
 New-Item -Path $staging -ItemType Directory | Out-Null
 try {
     $assets = @(
-        'manifest.json', 'popup.html', 'popup.css', 'background.js', 'events-api.js', 'popup.js',
+        'manifest.json', 'popup.html', 'popup.css', 'background.js', 'events-api.js', 'popup.js', 'youth-events.js',
         'icons/icon16.png', 'icons/icon32.png', 'icons/icon48.png', 'icons/icon128.png', 'icons/wordmark.png'
     )
     git -C $repo archive --format=zip --output=$sourceZip "${Ref}:extension" -- @assets
     if ($LASTEXITCODE -ne 0) { throw 'Could not export the extension from Git.' }
     [IO.Compression.ZipFile]::ExtractToDirectory($sourceZip, $extension)
 
-    foreach ($module in @('background.js', 'events-api.js', 'popup.js')) {
+    foreach ($module in @('background.js', 'events-api.js', 'popup.js', 'youth-events.js')) {
         $source = Join-Path $extension $module
         $minified = Join-Path $staging $module
         pnpm --dir $staging dlx terser@5.39.0 $source --module --compress --mangle --output $minified
@@ -32,7 +32,7 @@ try {
 
     $manifest = Get-Content -Raw -LiteralPath (Join-Path $extension 'manifest.json') | ConvertFrom-Json
     if ($manifest.version -notmatch '^\d+(\.\d+){1,3}$') { throw 'Invalid manifest version.' }
-    $output = Join-Path (Resolve-Path -LiteralPath $OutputDirectory).Path "Utelity-$($manifest.version)-beta.zip"
+    $output = Join-Path (Resolve-Path -LiteralPath $OutputDirectory).Path "Utelity-$($manifest.version).zip"
     $package = Join-Path $staging 'package.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($extension, $package)
     Copy-Item -LiteralPath $package -Destination $output

@@ -1,8 +1,8 @@
-import { eventCutoff, eventIdentity, fetchEventSnapshot, isEventList, refreshError } from "./events-api.js";
+import { eventCutoff, eventIdentity, fetchEventSnapshot, isEventList, isFreshSnapshot, refreshError, refreshIntervalMs, snapshotKey } from "./events-api.js";
 
-const snapshotKey = "utelity.events.snapshot.v1";
 const seenKey = "utelity.events.seen.v1";
 const alarmName = "utelity-check-events";
+const alarmPeriod = refreshIntervalMs / 60000;
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
 
 let pendingRefresh;
@@ -48,10 +48,10 @@ function updateBadge({ snapshot, displayed = [] } = {}) {
 async function refreshSnapshot(force) {
     const stored = await chrome.storage.local.get(snapshotKey).catch(() => ({}));
     const cached = stored[snapshotKey];
-    if (!force && cached && isEventList(cached.events) && Date.now() - cached.fetchedAt < 60000) return cached;
+    if (!force && isFreshSnapshot(cached)) return cached;
     if (!pendingRefresh) {
         pendingRefresh = (async () => {
-            const snapshot = await fetchEventSnapshot(AbortSignal.timeout(29000));
+            const snapshot = await fetchEventSnapshot(AbortSignal.timeout(10000));
             await updateBadge({ snapshot }).catch(() => {});
             return snapshot;
         })().finally(() => { pendingRefresh = undefined; });
@@ -68,8 +68,9 @@ async function checkForEvents() {
 }
 
 async function initializeBadge() {
-    if (!await chrome.alarms.get(alarmName)) {
-        await chrome.alarms.create(alarmName, { periodInMinutes: 5 });
+    const alarm = await chrome.alarms.get(alarmName);
+    if (alarm?.periodInMinutes !== alarmPeriod) {
+        await chrome.alarms.create(alarmName, { periodInMinutes: alarmPeriod });
     }
     await updateBadge().catch(() => {});
     await checkForEvents();

@@ -8,23 +8,24 @@
   <script type="module" src="popup.js" defer></script>
 </head>
 <body>
-  <main>
-    <header class="heading">
+  <main class="app">
+    <header class="heading" data-enter>
       <div class="heading-bar">
         <div class="heading-identity">
-          <img class="brand-wordmark" src="icons/wordmark.png" alt="Utelity" width="108" height="32">
+          <img class="brand-icon" src="icons/icon48.png" alt="" width="28" height="28">
+          <span>Utelity</span>
         </div>
         <div class="heading-controls">
           <button id="language" type="button" aria-label="Chuyển sang tiếng Anh">EN</button>
           <button id="refresh" type="button"><span class="refresh-icon" aria-hidden="true">↻</span><span data-message="refresh">Tải lại</span></button>
         </div>
       </div>
-      <h1 data-message="heading">Sự kiện sinh viên</h1>
+      <h1 data-message="heading">Sự kiện HCM-UTE</h1>
     </header>
     <div class="feed-tools">
       <div id="filters" class="filters" role="group" aria-label="Lọc sự kiện" hidden>
         <button type="button" data-filter="all" data-message="all" aria-pressed="true">Tất cả</button>
-        <button type="button" data-filter="open" data-message="open" aria-pressed="false">Đang mở đăng ký</button>
+        <button type="button" data-filter="open" data-message="filterOpen" aria-pressed="false">Mở đăng ký</button>
       </div>
       <p id="freshness" class="freshness" role="status" hidden></p>
     </div>
