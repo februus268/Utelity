@@ -1,39 +1,34 @@
 # Utelity
 
-Bản dùng thử của Utelity giúp sinh viên HCM-UTE theo dõi sự kiện từ Youth. Tải tiện ích tại [Utelity-Releases](https://github.com/februus268/Utelity-Releases).
+Utelity giúp sinh viên HCM-UTE theo dõi các sự kiện Youth và kiểm tra hạn đăng ký ngay trong trình duyệt. Tải bản ổn định tại [Utelity-Releases](https://github.com/februus268/Utelity-Releases/releases/latest).
 
-## Kiến trúc
+## Luồng dữ liệu
 
 ```mermaid
 flowchart LR
-    Youth["API Youth HCMUTE"] --> API["FastAPI trên Render"]
-    API --> Worker["Cloudflare Worker"]
-    Worker --> Extension["Extension · chỉ lọc Youth"]
-    API -->|"Dự phòng"| Extension
-    Extension <--> Cache["Danh sách lưu trên trình duyệt"]
+    Youth["API JSON Youth HCMUTE"] --> Extension["Service worker Utelity"]
+    Extension --> Popup["Popup và badge"]
+    Extension <--> Cache["Bản lưu trên trình duyệt"]
 ```
 
-Extension ưu tiên feed Cloudflare, dùng API Render nếu feed không dùng được và chỉ nhận sự kiện Youth ở cả hai đường. Render đọc Youth HCMUTE với bộ nhớ đệm 30 giây. Popup có thể hiện dữ liệu đã lưu trong lúc cập nhật. Service worker kiểm tra mỗi phút khi trình duyệt chạy và hiện số sự kiện Youth chưa xem trên icon đã ghim.
+Tiện ích đọc trực tiếp API JSON của Youth HCMUTE, chỉ hiển thị sự kiện được duyệt, đang hoạt động và chưa đến giờ bắt đầu. Service worker kiểm tra mỗi 5 phút khi trình duyệt hoạt động. Nút **Tải lại** kiểm tra ngay. Nếu API tạm thời lỗi, popup hiển thị bản lưu còn sự kiện sắp tới và ghi rõ trạng thái.
 
 ## Cấu trúc
 
 | Vị trí | Vai trò |
 | --- | --- |
-| [extension/](extension/) | Manifest V3, giao diện VI/EN, service worker và bộ đọc API. |
-| [utelity/api.py](utelity/api.py) | API đọc và trả các sự kiện Youth sắp diễn ra. |
-| [utelity/youth_hcmute.py](utelity/youth_hcmute.py) | Phân trang và chuẩn hóa dữ liệu Youth. |
-| [tools/package-extension.ps1](tools/package-extension.ps1) | Đóng ZIP chỉ từ extension và rút gọn JavaScript. |
-| [database/](database/) và [utelity/event_store.py](utelity/event_store.py) | Schema và công cụ lưu trữ riêng. |
-| [tests/](tests/) và [docs/](docs/) | Kiểm thử, yêu cầu sản phẩm và tài liệu tham khảo. |
+| [extension/](extension/) | Manifest V3, popup VI/EN, bộ đọc API và thông báo sự kiện mới. |
+| [extension/youth-events.js](extension/youth-events.js) | Phân trang và chuẩn hóa các trường sự kiện công khai từ API Youth. |
+| [tools/package-extension.ps1](tools/package-extension.ps1) | Đóng ZIP từ Git và rút gọn các mô-đun JavaScript. |
+| [utelity/](utelity/) và [database/](database/) | Công cụ Python và schema cơ sở dữ liệu phục vụ vận hành cũ. |
+| [tests/](tests/) | Kiểm thử định dạng Youth và luồng tải dữ liệu. |
 
 ## Kiểm thử và đóng gói
 
-Từ thư mục gốc, dùng Python 3.13 và cài các gói trong `requirements.txt`.
-
 ```powershell
+node --test tests/test-event-feed.mjs
 python -m unittest discover -s tests -v
-python -m uvicorn utelity.api:app --reload
 ./tools/package-extension.ps1 -Ref main
 ```
 
-Công cụ đóng gói cần Git, Node.js và pnpm. Nạp ZIP đã giải nén qua **Load unpacked** để kiểm tra giao diện trước khi đăng lên Releases. Phần form và tài khoản CLB tiếp tục được phát triển trên `dev`.
+Đóng gói cần Git, Node.js và pnpm. Giải nén file `Utelity-<phiên bản>.zip` rồi nạp thư mục qua **Load unpacked** trong Chrome hoặc Edge.

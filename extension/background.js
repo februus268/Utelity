@@ -1,9 +1,8 @@
-import { eventCutoff, eventIdentity, fetchEventSnapshot, isEventList, refreshError } from "./events-api.js";
+import { eventCutoff, eventIdentity, fetchEventSnapshot, isEventList, isFreshSnapshot, refreshError, refreshIntervalMs, snapshotKey } from "./events-api.js";
 
-const snapshotKey = "utelity.events.snapshot.v1";
 const seenKey = "utelity.events.seen.v1";
 const alarmName = "utelity-check-events";
-const alarmPeriod = 1;
+const alarmPeriod = refreshIntervalMs / 60000;
 const retentionMs = 30 * 24 * 60 * 60 * 1000;
 
 let pendingRefresh;
@@ -18,7 +17,7 @@ function updateBadge({ snapshot, displayed = [] } = {}) {
 
         const now = Date.now();
         const upcoming = current.events
-            .filter(event => event.source === "youth_hcmute" && eventIdentity(event) && eventCutoff(event) > now);
+            .filter(event => eventIdentity(event) && eventCutoff(event) > now);
         const baseline = isEventList(stored[snapshotKey]?.events) ? stored[snapshotKey] : current;
         const previous = stored[seenKey] ?? Object.fromEntries(
             baseline.events.filter(event => eventIdentity(event) && eventCutoff(event) > now)
@@ -49,10 +48,10 @@ function updateBadge({ snapshot, displayed = [] } = {}) {
 async function refreshSnapshot(force) {
     const stored = await chrome.storage.local.get(snapshotKey).catch(() => ({}));
     const cached = stored[snapshotKey];
-    if (!force && cached && isEventList(cached.events) && Date.now() - cached.fetchedAt < 60000) return cached;
+    if (!force && isFreshSnapshot(cached)) return cached;
     if (!pendingRefresh) {
         pendingRefresh = (async () => {
-            const snapshot = await fetchEventSnapshot(AbortSignal.timeout(29000));
+            const snapshot = await fetchEventSnapshot(AbortSignal.timeout(10000));
             await updateBadge({ snapshot }).catch(() => {});
             return snapshot;
         })().finally(() => { pendingRefresh = undefined; });
