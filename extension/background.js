@@ -13,7 +13,7 @@ function updateBadge({ snapshot, displayed = [] } = {}) {
     const update = pendingStorage.then(async () => {
         const stored = await chrome.storage.local.get([snapshotKey, seenKey]);
         const current = snapshot ?? stored[snapshotKey];
-        if (!isEventList(current?.events)) return;
+        if (!isEventList(current?.events)) return true;
 
         const now = Date.now();
         const upcoming = current.events
@@ -37,24 +37,36 @@ function updateBadge({ snapshot, displayed = [] } = {}) {
 
         await chrome.storage.local.set({ [seenKey]: seen, ...(snapshot && { [snapshotKey]: snapshot }) });
         await chrome.action.setBadgeBackgroundColor({ color: "#b91c1c" });
-        await chrome.action.setBadgeTextColor?.({ color: "#ffffff" }).catch(() => {});
+        await chrome.action.setBadgeTextColor?.({ color: "#ffffff" }).catch(error => {
+            console.warn("[Utelity] Failed to set badge text color", error);
+        });
         const count = unread.size;
         await chrome.action.setBadgeText({ text: count ? (count > 99 ? "99+" : String(count)) : "" });
+        return true;
+    }).catch(error => {
+        console.warn("[Utelity] Failed to update event cache or badge", error);
+        return false;
     });
-    pendingStorage = update.catch(() => {});
+    pendingStorage = update;
     return update;
 }
 
 async function refreshSnapshot(force) {
-    const stored = await chrome.storage.local.get(snapshotKey).catch(() => ({}));
+    const stored = await chrome.storage.local.get(snapshotKey).catch(error => {
+        console.warn("[Utelity] Failed to read event cache", error);
+        return {};
+    });
     const cached = stored[snapshotKey];
     if (!force && isFreshSnapshot(cached)) return cached;
     if (!pendingRefresh) {
         pendingRefresh = (async () => {
             const snapshot = await fetchEventSnapshot(AbortSignal.timeout(10000));
-            await updateBadge({ snapshot }).catch(() => {});
+            await updateBadge({ snapshot });
             return snapshot;
-        })().finally(() => { pendingRefresh = undefined; });
+        })().catch(error => {
+            console.warn("[Utelity] Failed to refresh events:", refreshError(error));
+            throw error;
+        }).finally(() => { pendingRefresh = undefined; });
     }
     return pendingRefresh;
 }
@@ -63,7 +75,7 @@ async function checkForEvents() {
     try {
         await refreshSnapshot(true);
     } catch {
-        await updateBadge().catch(() => {});
+        await updateBadge();
     }
 }
 
@@ -72,12 +84,16 @@ async function initializeBadge() {
     if (alarm?.periodInMinutes !== alarmPeriod) {
         await chrome.alarms.create(alarmName, { periodInMinutes: alarmPeriod });
     }
-    await updateBadge().catch(() => {});
+    await updateBadge();
     await checkForEvents();
 }
 
-chrome.runtime.onInstalled.addListener(() => { initializeBadge().catch(() => {}); });
-chrome.runtime.onStartup.addListener(() => { initializeBadge().catch(() => {}); });
+function onStartup() {
+    initializeBadge().catch(error => console.warn("[Utelity] Failed to initialize event checks", error));
+}
+
+chrome.runtime.onInstalled.addListener(onStartup);
+chrome.runtime.onStartup.addListener(onStartup);
 chrome.alarms.onAlarm.addListener(alarm => {
     if (alarm.name === alarmName) checkForEvents();
 });
@@ -85,7 +101,7 @@ chrome.alarms.onAlarm.addListener(alarm => {
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
     if (sender.id !== chrome.runtime.id) return;
     if (message?.type === "events-displayed" && Array.isArray(message.ids)) {
-        updateBadge({ displayed: message.ids }).then(() => reply(true), () => reply(false));
+        updateBadge({ displayed: message.ids }).then(reply);
         return true;
     }
     if (message?.type !== "refresh-events") return;

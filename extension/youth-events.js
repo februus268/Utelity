@@ -1,6 +1,5 @@
 const endpoint = "https://api.hcmute.edu.vn:8443/youth-hcmute/rest/chuong-trinh/paging";
-const pageSize = 10;
-const pageLimit = 20;
+const pageSize = 50;
 const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})$/;
 
 function text(value) {
@@ -23,16 +22,48 @@ function link(value) {
     }
 }
 
+function descriptionText(description) {
+    return description
+        .replace(/&amp;|&#38;/gi, "&")
+        .replace(/&nbsp;|&#160;/gi, " ")
+        .replace(/<a\b[^>]*?\s+href\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))[^>]*>([\s\S]*?)<\/a\s*>/gi,
+            (_, double, single, bare, label) => {
+                const href = link(double ?? single ?? bare);
+                return href ? label + " " + href : label;
+            })
+        .replace(/<br\s*\/?>|<\/(?:p|div|li|h[1-6])\s*>/gi, "\n")
+        .replace(/<\/?[a-z][a-z0-9]*(?:\s[^>]*|\/?)>/gi, "");
+}
+
 function descriptionDetails(description) {
     let rules = null;
     let registration = null;
-    const labeledLink = /^[^\p{L}\p{N}\r\n]*(thể lệ|(?:form|link|đường dẫn) đăng ký|đăng ký(?: tham gia)?|cách thức đăng ký)[^:\r\n]*:[ \t]*(?:\r?\n[ \t]*)?(https?:\/\/[^\s<>]+)/gimu;
-    for (const [, label, raw] of description.matchAll(labeledLink)) {
-        const url = link(raw.replace(/[.,;!?)*\]]+$/, ""));
+    const plain = descriptionText(description);
+    const lines = plain.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+    const labelPattern = /^(thể lệ|(?:(?:form|link|đường link|đường dẫn|biểu mẫu|cách thức|hình thức|để)\s+)?đăng k[ýí]|registration(?: form| link)?|register)(?=$|[^\p{L}\p{N}])/iu;
+    const urlPattern = /https?:\/\/[^\s<>"']+/i;
+    const continuation = /^(?:[^\p{L}\p{N}]|tại đây|bấm vào đây|nhấn vào đây|here|link)*$/iu;
+    for (let index = 0; index < lines.length; index++) {
+        const line = lines[index].replace(/^[^\p{L}\p{N}]*(?:\d+[.)]\s*)?/u, "");
+        const label = line.match(labelPattern)?.[1];
+        if (!label) continue;
+
+        let match = line.match(urlPattern);
+        if (!match && index + 1 < lines.length) {
+            const next = lines[index + 1];
+            const nextMatch = next.match(urlPattern);
+            if (nextMatch && continuation.test(next.slice(0, nextMatch.index))) match = nextMatch;
+        }
+        if (!match) continue;
+        let raw = match[0].replace(/[.,;!?*\]]+$/, "");
+        while (raw.endsWith(")") && (raw.match(/\)/g)?.length ?? 0) > (raw.match(/\(/g)?.length ?? 0)) {
+            raw = raw.slice(0, -1);
+        }
+        const url = link(raw);
         if (label.toLowerCase() === "thể lệ") rules ||= url;
         else registration ||= url;
     }
-    const eventLine = description.match(/^[^\p{L}\p{N}\r\n]*thời gian[ \t]*:[ \t]*([^\r\n]+)/imu)?.[1];
+    const eventLine = plain.match(/^[^\p{L}\p{N}\r\n]*thời gian[ \t]*:[ \t]*([^\r\n]+)/imu)?.[1];
     const clock = "(?:[01]?\\d|2[0-3])(?:[gh:][0-5]\\d|[gh](?!\\d))";
     const eventTime = eventLine?.match(new RegExp(`\\b${clock}(?:\\s*(?:[-–—]|đến|tới)\\s*${clock})?\\b`, "i"))?.[0];
     return { rules_url: rules, registration_url: registration, event_time_text: eventTime ?? null };
@@ -41,7 +72,16 @@ function descriptionDetails(description) {
 function normalizeEvent(record) {
     const id = text(record.id);
     const title = text(record.tenChuongTrinh);
-    if (!id || !title) return null;
+    if (!id || !title || typeof record.daDuyet !== "boolean" || typeof record.trangThai !== "boolean") {
+        throw new Error("Youth HCMUTE returned an invalid event");
+    }
+
+    const eventWindow = record.thoiGianDienRa;
+    const eventStart = timestamp(eventWindow?.thoiGianBatDau);
+    if ((eventWindow != null && (typeof eventWindow !== "object" || Array.isArray(eventWindow)))
+        || (eventWindow?.thoiGianBatDau != null && eventStart === null)) {
+        throw new Error("Youth HCMUTE returned an invalid event start time");
+    }
     const cover = text(record.anhBia);
     return {
         source: "youth_hcmute",
@@ -51,7 +91,7 @@ function normalizeEvent(record) {
         source_event_url: "https://youth.hcmute.edu.vn/?" + new URLSearchParams({ ct: id }),
         registration_starts_at: timestamp(record.thoiGianDangKy?.thoiGianBatDau),
         registration_ends_at: timestamp(record.thoiGianDangKy?.thoiGianKetThuc),
-        event_starts_at: timestamp(record.thoiGianDienRa?.thoiGianBatDau),
+        event_starts_at: eventStart,
         event_ends_at: timestamp(record.thoiGianDienRa?.thoiGianKetThuc),
         participation_benefits: text(record.quyenLoiThamGia),
         cover_image_url: cover && /^[0-9a-f]{24}$/i.test(cover)
@@ -60,12 +100,14 @@ function normalizeEvent(record) {
     };
 }
 
-export async function fetchYouthEvents(now, signal) {
+export async function fetchYouthEvents(now, signal = AbortSignal.timeout(7000)) {
     const latest = new Map();
     let previousStart = Infinity;
     let pastCount = 0;
+    let totalPages;
 
-    for (let index = 0; index < pageLimit; index++) {
+    for (let index = 0; ; index++) {
+        signal.throwIfAborted();
         const params = new URLSearchParams({
             page: index, size: pageSize, search: "", sort: "desc", column: "thoiGianDienRa.thoiGianBatDau",
         });
@@ -78,25 +120,28 @@ export async function fetchYouthEvents(now, signal) {
         });
         if (!response.ok) throw new Error(`Youth HCMUTE returned HTTP ${response.status}`);
         const page = await response.json();
+        signal.throwIfAborted();
         if (!Array.isArray(page?.content) || page.number !== index
-            || !Number.isInteger(page.totalPages) || page.totalPages < 0
+            || !Number.isSafeInteger(page.totalPages) || page.totalPages < 0
+            || (totalPages !== undefined && page.totalPages !== totalPages)
             || (page.totalPages === 0 && (index !== 0 || page.content.length > 0))
-            || (page.totalPages > 0 && index >= page.totalPages)) {
+            || (page.totalPages > 0 && (index >= page.totalPages || page.content.length === 0))
+            || (Object.hasOwn(page, "last") && page.last !== (index + 1 >= page.totalPages))) {
             throw new Error("Youth HCMUTE returned invalid pagination data");
         }
+        totalPages = page.totalPages;
 
         for (const record of page.content) {
             if (!record || typeof record !== "object" || Array.isArray(record)) {
                 throw new Error("Youth HCMUTE returned an invalid event");
             }
             const event = normalizeEvent(record);
-            const starts = Date.parse(event?.event_starts_at);
+            const starts = Date.parse(event.event_starts_at);
             if (Number.isFinite(starts)) {
                 if (starts > previousStart) throw new Error("Youth HCMUTE returned dates out of order");
                 previousStart = starts;
                 if (starts <= now) pastCount++;
             }
-            if (!event) continue;
 
             const updated = timestamp(record.lastModifiedDate) ?? timestamp(record.creationDate) ?? "";
             const current = latest.get(event.source_event_id);
@@ -108,11 +153,10 @@ export async function fetchYouthEvents(now, signal) {
         }
 
         // The API sorts by start time. Two elapsed starts confirm the cutoff without walking the archive.
-        if (pastCount >= 2 || page.last === true || index + 1 >= page.totalPages) {
+        if (pastCount >= 2 || index + 1 >= page.totalPages) {
             return [...latest.values()].filter(entry => entry.visible).map(entry => entry.event)
                 .sort((a, b) => Date.parse(a.event_starts_at) - Date.parse(b.event_starts_at)
                     || a.source_event_id.localeCompare(b.source_event_id));
         }
     }
-    throw new Error("Youth HCMUTE catalog exceeded the page limit");
 }
