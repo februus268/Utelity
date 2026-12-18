@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchYouthEvents } from "../extension/youth-events.js";
-import { eventCutoff, fetchEventSnapshot, isFreshSnapshot, registrationStatus } from "../extension/events-api.js";
+import { eventCutoff, fetchEventSnapshot, isFreshSnapshot, registrationStatus, snapshotKey } from "../extension/events-api.js";
 
 const iso = time => new Date(time).toISOString();
 const hours = count => count * 60 * 60 * 1000;
@@ -160,4 +160,143 @@ test("recognizes a deadline-only registration and filters cached non-Youth recor
     assert.equal(registrationStatus(event, Date.parse(deadline)), "closed");
     assert.equal(eventCutoff(event), Date.parse(deadline));
     assert.ok(Number.isNaN(eventCutoff({ ...event, source: "facebook" })));
+});
+
+test("extracts explicitly labeled registration links across common description formats", async t => {
+    const now = Date.now();
+    const cases = [
+        ["🔗 Link đăng kí tại https://forms.gle/one", "https://forms.gle/one", null],
+        ["Để đăng ký, hãy truy cập https://forms.gle/inline", "https://forms.gle/inline", null],
+        ["**Đăng ký tham gia**\n\n- https://forms.gle/two.", "https://forms.gle/two", null],
+        ["1. Biểu mẫu đăng ký [Tại đây](https://forms.gle/three)", "https://forms.gle/three", null],
+        ["[Đăng ký tại đây](https://example.org/form(1))", "https://example.org/form(1)", null],
+        ["<p>Thể lệ: <a href='https://example.org/rules'>xem</a></p><p><a href=\"https://example.org/form?a=1&amp;b=2\">Đăng ký tham gia</a></p>",
+            "https://example.org/form?a=1&b=2", "https://example.org/rules"],
+        ["Registration form<br><a href='https://example.org/english'>Here</a>",
+            "https://example.org/english", null],
+        ["Đường link đăng ký:\n[Tại đây](https://forms.gle/next)", "https://forms.gle/next", null],
+        ["Hạn đăng ký: 23:59\nLiên hệ: https://example.org/contact\nhttps://forms.gle/unlabeled", null, null],
+        ["Đăng ký:\nThể lệ: https://example.org/rules", null, "https://example.org/rules"],
+        ["Đăng ký: <a href='javascript:alert(1)'>Bấm vào đây</a>", null, null],
+        ["Đăng ký: https://user:pass@example.org/form", null, null],
+    ];
+    t.mock.method(globalThis, "fetch", async () => Response.json({
+        number: 0, totalPages: 1, content: cases.map(([moTa], index) => record(String(index), now + hours(1), { moTa })),
+    }));
+    const events = await fetchYouthEvents(now);
+    for (const event of events) {
+        const [description, registration, rules] = cases[Number(event.source_event_id)];
+        assert.equal(event.registration_url, registration, description);
+        assert.equal(event.rules_url, rules, description);
+    }
+});
+
+test("reads catalogs larger than the old fixed page limit", async t => {
+    const now = Date.now();
+    const totalPages = 25;
+    const fetch = t.mock.method(globalThis, "fetch", async url => {
+        const params = new URL(url).searchParams;
+        const number = Number(params.get("page"));
+        const size = Number(params.get("size"));
+        const content = Array.from({ length: size }, (_, offset) => {
+            const index = number * size + offset;
+            return record(String(index), now + hours(totalPages * size - index));
+        });
+        return Response.json({ number, totalPages, last: number === totalPages - 1, content });
+    });
+    const events = await fetchYouthEvents(now);
+    assert.equal(fetch.mock.callCount(), totalPages);
+    assert.equal(new URL(fetch.mock.calls[0].arguments[0]).searchParams.get("size"), "50");
+    assert.equal(events.length, 1250);
+    assert.equal(events[0].source_event_id, "1249");
+    assert.equal(events.at(-1).source_event_id, "0");
+});
+
+test("rejects a changing page count and respects cancellation during pagination", async t => {
+    const now = Date.now();
+    const fetch = t.mock.method(globalThis, "fetch", async url => {
+        const number = Number(new URL(url).searchParams.get("page"));
+        return Response.json({ number, totalPages: 3 + number, content: [record(String(number), now + hours(2 - number))] });
+    });
+    await assert.rejects(fetchEventSnapshot(AbortSignal.timeout(1000)), { message: "payload" });
+    const controller = new AbortController();
+    fetch.mock.mockImplementation(async (url, options) => {
+        assert.equal(options.signal, controller.signal);
+        controller.abort();
+        return Response.json({ number: 0, totalPages: 10, content: [record("first", now + hours(1))] });
+    });
+    await assert.rejects(fetchYouthEvents(now, controller.signal), { name: "AbortError" });
+});
+
+test("background reports storage, badge and refresh failures and can retry", async t => {
+    const warnings = t.mock.method(console, "warn", () => {});
+    const now = Date.now();
+    const cached = { events: [{ source: "youth_hcmute", source_event_id: "cached", title: "Cached",
+        event_starts_at: iso(now + hours(1)) }], fetchedAt: now };
+    const stored = { [snapshotKey]: cached };
+    let handler;
+    let failedRead = false;
+    let failedWrite = false;
+    let failedBadge = false;
+    const badge = t.mock.fn(async () => {});
+    const chrome = {
+        runtime: {
+            id: "utelity", onInstalled: { addListener() {} }, onStartup: { addListener() {} },
+            onMessage: { addListener(listener) { handler = listener; } },
+        },
+        alarms: { onAlarm: { addListener() {} } },
+        storage: { local: {
+            async get() {
+                if (!failedRead) {
+                    failedRead = true;
+                    throw new Error("read failed");
+                }
+                return { ...stored };
+            },
+            async set(values) {
+                if (!failedWrite) {
+                    failedWrite = true;
+                    throw new Error("write failed");
+                }
+                Object.assign(stored, values);
+            },
+        } },
+        action: {
+            async setBadgeBackgroundColor() {},
+            async setBadgeTextColor() { throw new Error("color failed"); },
+            async setBadgeText(value) {
+                if (!failedBadge) {
+                    failedBadge = true;
+                    throw new Error("badge failed");
+                }
+                await badge(value);
+            },
+        },
+    };
+    globalThis.chrome = chrome;
+    t.after(() => { delete globalThis.chrome; });
+    const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({
+        number: 0, totalPages: 1, content: [record("upcoming", now + hours(2))],
+    }));
+    await import("../extension/background.js");
+    const sendMessage = message => new Promise(resolve => {
+        assert.equal(handler(message, { id: "utelity" }, resolve), true);
+    });
+
+    const refreshed = await sendMessage({ type: "refresh-events", force: true });
+    assert.equal(refreshed.snapshot.events[0].source_event_id, "upcoming");
+    assert.equal(stored[snapshotKey], cached);
+    assert.equal(await sendMessage({ type: "events-displayed", ids: [] }), false);
+    assert.equal(await sendMessage({ type: "events-displayed", ids: [] }), true);
+    assert.equal(badge.mock.callCount(), 1);
+
+    fetch.mock.mockImplementation(async () => { throw new TypeError("network failed"); });
+    assert.deepEqual(await sendMessage({ type: "refresh-events", force: true }), { error: "network" });
+    assert.equal(stored[snapshotKey], cached);
+    const logs = warnings.mock.calls.map(call => call.arguments.join(" ")).join("\n");
+    assert.match(logs, /Failed to read event cache/);
+    assert.match(logs, /Failed to update event cache or badge.*write failed/);
+    assert.match(logs, /Failed to set badge text color/);
+    assert.match(logs, /Failed to update event cache or badge.*badge failed/);
+    assert.match(logs, /Failed to refresh events: network/);
 });
