@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchYouthEvents } from "../extension/youth-events.js";
-import { eventCutoff, fetchEventSnapshot, isFreshSnapshot, registrationStatus, snapshotKey } from "../extension/events-api.js";
+import { eventCutoff, fetchEventSnapshot, isFreshSnapshot, isSnapshot, registrationStatus, snapshotKey } from "../extension/events-api.js";
 
 const iso = time => new Date(time).toISOString();
 const hours = count => count * 60 * 60 * 1000;
@@ -238,6 +238,10 @@ test("background reports storage, badge and refresh failures and can retry", asy
     let failedRead = false;
     let failedWrite = false;
     let failedBadge = false;
+    let reads = 0;
+    let writes = 0;
+    let colorFailure = true;
+    let colorUpdates = 0;
     const badge = t.mock.fn(async () => {});
     const chrome = {
         runtime: {
@@ -247,6 +251,7 @@ test("background reports storage, badge and refresh failures and can retry", asy
         alarms: { onAlarm: { addListener() {} } },
         storage: { local: {
             async get() {
+                reads++;
                 if (!failedRead) {
                     failedRead = true;
                     throw new Error("read failed");
@@ -254,6 +259,7 @@ test("background reports storage, badge and refresh failures and can retry", asy
                 return { ...stored };
             },
             async set(values) {
+                writes++;
                 if (!failedWrite) {
                     failedWrite = true;
                     throw new Error("write failed");
@@ -263,7 +269,10 @@ test("background reports storage, badge and refresh failures and can retry", asy
         } },
         action: {
             async setBadgeBackgroundColor() {},
-            async setBadgeTextColor() { throw new Error("color failed"); },
+            async setBadgeTextColor() {
+                colorUpdates++;
+                if (colorFailure) throw new Error("color failed");
+            },
             async setBadgeText(value) {
                 if (!failedBadge) {
                     failedBadge = true;
@@ -283,11 +292,20 @@ test("background reports storage, badge and refresh failures and can retry", asy
         assert.equal(handler(message, { id: "utelity" }, resolve), true);
     });
 
-    const refreshed = await sendMessage({ type: "refresh-events", force: true });
+    const refreshed = await sendMessage({ type: "refresh-events", force: false });
     assert.equal(refreshed.snapshot.events[0].source_event_id, "upcoming");
     assert.equal(stored[snapshotKey], cached);
     assert.equal(await sendMessage({ type: "events-displayed", ids: [] }), false);
     assert.equal(await sendMessage({ type: "events-displayed", ids: [] }), true);
+    assert.equal(badge.mock.callCount(), 1);
+
+    colorFailure = false;
+    const beforeWrites = writes;
+    assert.equal(await sendMessage({ type: "events-displayed", ids: [] }), true);
+    const beforeColors = colorUpdates;
+    assert.equal(await sendMessage({ type: "events-displayed", ids: [] }), true);
+    assert.equal(writes, beforeWrites);
+    assert.equal(colorUpdates, beforeColors);
     assert.equal(badge.mock.callCount(), 1);
 
     fetch.mock.mockImplementation(async () => { throw new TypeError("network failed"); });
@@ -299,4 +317,168 @@ test("background reports storage, badge and refresh failures and can retry", asy
     assert.match(logs, /Failed to set badge text color/);
     assert.match(logs, /Failed to update event cache or badge.*badge failed/);
     assert.match(logs, /Failed to refresh events: network/);
+
+    let completeFetch;
+    fetch.mock.mockImplementation(() => new Promise(resolve => { completeFetch = resolve; }));
+    const readsBeforeRefresh = reads;
+    const writesBeforeRefresh = writes;
+    const fetchesBeforeRefresh = fetch.mock.callCount();
+    const first = sendMessage({ type: "refresh-events", force: true });
+    const second = sendMessage({ type: "refresh-events", force: true });
+    const third = sendMessage({ type: "refresh-events", force: false });
+    completeFetch(Response.json({ number: 0, totalPages: 1, content: [record("upcoming", now + hours(2))] }));
+    const refreshedTogether = await Promise.all([first, second, third]);
+    assert.equal(fetch.mock.callCount() - fetchesBeforeRefresh, 1);
+    assert.equal(reads - readsBeforeRefresh, 1);
+    assert.equal(writes - writesBeforeRefresh, 1);
+    assert.deepEqual(refreshedTogether[0], refreshedTogether[1]);
+    assert.deepEqual(refreshedTogether[0], refreshedTogether[2]);
+    assert.equal(badge.mock.callCount(), 2);
+});
+
+test("uses the same strict snapshot validity for cached and fresh data", () => {
+    const now = Date.now();
+    const valid = { events: [], fetchedAt: now };
+    assert.equal(isSnapshot(valid, now), true);
+    assert.equal(isFreshSnapshot(valid, now), true);
+    for (const fetchedAt of [0, -1, now + 1, String(now), NaN]) {
+        assert.equal(isSnapshot({ ...valid, fetchedAt }, now), false);
+        assert.equal(isFreshSnapshot({ ...valid, fetchedAt }, now), false);
+    }
+    assert.equal(isFreshSnapshot({ ...valid, fetchedAt: now - 300000 }, now), false);
+});
+
+test("normalizes only the visible revision while validating all records", async t => {
+    const now = Date.now();
+    let hiddenReads = 0;
+    const hidden = record("hidden", now + hours(5), { daDuyet: false });
+    Object.defineProperty(hidden, "moTa", { get() { hiddenReads++; return "Do not parse"; } });
+    const latest = record("updated", now + hours(4), { lastModifiedDate: iso(now) });
+    const older = record("updated", now + hours(3), { lastModifiedDate: iso(now - hours(1)) });
+    Object.defineProperty(older, "moTa", { get() { hiddenReads++; return "Do not parse"; } });
+    const past = record("past", now - hours(1));
+    Object.defineProperty(past, "moTa", { get() { hiddenReads++; return "Do not parse"; } });
+    t.mock.method(globalThis, "fetch", async () => ({
+        ok: true,
+        json: async () => ({ number: 0, totalPages: 1, content: [hidden, latest, older, past] }),
+    }));
+    const events = await fetchYouthEvents(now);
+    assert.deepEqual(events.map(event => event.source_event_id), ["updated"]);
+    assert.equal(hiddenReads, 0);
+});
+
+test("popup reuses unchanged event cards and acknowledges each displayed snapshot once", async t => {
+    let clock = Date.now();
+    t.mock.method(Date, "now", () => clock);
+    t.mock.method(console, "warn", () => {});
+    const openEvent = {
+        source: "youth_hcmute", source_event_id: "open", title: "Open event",
+        event_starts_at: iso(clock + hours(4)), registration_starts_at: iso(clock - hours(1)),
+        registration_ends_at: iso(clock + hours(1)), registration_url: "https://example.org/register",
+    };
+    const unknownEvent = {
+        source: "youth_hcmute", source_event_id: "unknown", title: "Unknown event",
+        event_starts_at: iso(clock + hours(5)),
+    };
+    let snapshot = { events: [openEvent, unknownEvent], fetchedAt: clock };
+    const acknowledged = [];
+    let refreshResult;
+    let failAcknowledgment = false;
+    let redraws = 0;
+
+    function element() {
+        return {
+            children: [], dataset: {}, hidden: false, disabled: false, listeners: {},
+            classList: { toggle() {} },
+            append(...children) { this.children.push(...children); },
+            replaceChildren() { this.children = []; },
+            setAttribute() {},
+            addEventListener(type, listener) { this.listeners[type] = listener; },
+            get childElementCount() { return this.children.length; },
+        };
+    }
+    const all = element();
+    all.dataset.filter = "all";
+    const open = element();
+    open.dataset.filter = "open";
+    const list = element();
+    list.replaceChildren = function () { redraws++; this.children = []; };
+    const filters = element();
+    filters.querySelectorAll = () => [all, open];
+    const refresh = element();
+    const language = element();
+    const selectors = {
+        "#refresh": refresh, "#events": list, "#filters": filters,
+        "#status": element(), "#freshness": element(), "#language": language,
+    };
+    globalThis.document = {
+        querySelector: selector => selectors[selector],
+        querySelectorAll: () => [],
+        createElement: element,
+        documentElement: {},
+    };
+    globalThis.localStorage = {
+        getItem: key => key === snapshotKey ? JSON.stringify(snapshot) : null,
+        setItem() {},
+    };
+    globalThis.chrome = {
+        storage: { local: { get: async () => ({ [snapshotKey]: snapshot }) } },
+        runtime: { sendMessage: async message => {
+            if (message.type === "events-displayed") {
+                acknowledged.push(message.ids);
+                if (failAcknowledgment) {
+                    failAcknowledgment = false;
+                    return false;
+                }
+                return true;
+            }
+            return refreshResult;
+        } },
+    };
+    t.after(() => {
+        delete globalThis.document;
+        delete globalThis.localStorage;
+        delete globalThis.chrome;
+    });
+    await import("../extension/popup.js");
+    await new Promise(setImmediate);
+    assert.equal(redraws, 1);
+    assert.equal(list.children.length, 2);
+    assert.equal(acknowledged.length, 1);
+
+    open.listeners.click();
+    assert.equal(redraws, 2);
+    open.listeners.click();
+    assert.equal(redraws, 2);
+    language.listeners.click();
+    assert.equal(redraws, 3);
+    assert.equal(acknowledged.length, 1);
+
+    // The service worker returns a new snapshot with identical event data.
+    snapshot = { events: structuredClone(snapshot.events), fetchedAt: clock };
+    refreshResult = { snapshot };
+    await refresh.listeners.click();
+    assert.equal(redraws, 3);
+    assert.equal(acknowledged.length, 2);
+
+    // A changed event title needs a redraw; a later registration deadline needs regrouping.
+    snapshot = { events: [{ ...openEvent, title: "Updated title" }, unknownEvent], fetchedAt: clock };
+    refreshResult = { snapshot };
+    failAcknowledgment = true;
+    await refresh.listeners.click();
+    assert.equal(redraws, 4);
+    assert.equal(list.children[0].children[1].children[0].children[0].children[0].textContent, "Updated title");
+    assert.equal(acknowledged.length, 3);
+    open.listeners.click();
+    assert.equal(redraws, 4);
+    assert.equal(acknowledged.length, 4);
+    clock += hours(2);
+    open.listeners.click();
+    assert.equal(redraws, 5);
+    assert.equal(list.children[0].children[1].textContent, "No events are currently open for registration.");
+
+    refreshResult = { error: "network" };
+    await refresh.listeners.click();
+    assert.equal(redraws, 5);
+    assert.equal(selectors["#freshness"].textContent.startsWith("Showing the saved list."), true);
 });

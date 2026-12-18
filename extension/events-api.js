@@ -26,9 +26,13 @@ export function eventCutoff(event) {
     return event.source === "youth_hcmute" ? Date.parse(event.event_starts_at) : NaN;
 }
 
+export function isSnapshot(snapshot, now = Date.now()) {
+    return isEventList(snapshot?.events) && Number.isFinite(snapshot.fetchedAt)
+        && snapshot.fetchedAt > 0 && snapshot.fetchedAt <= now;
+}
+
 export function isFreshSnapshot(snapshot, now = Date.now()) {
-    const age = now - snapshot?.fetchedAt;
-    return isEventList(snapshot?.events) && age >= 0 && age < refreshIntervalMs;
+    return isSnapshot(snapshot, now) && now - snapshot.fetchedAt < refreshIntervalMs;
 }
 
 export function registrationStatus(event, now) {

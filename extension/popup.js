@@ -1,4 +1,4 @@
-import { eventCutoff, eventIdentity, fetchEventSnapshot, isEventList, isFreshSnapshot, refreshError, registrationStatus, snapshotKey } from "./events-api.js";
+import { eventCutoff, eventIdentity, fetchEventSnapshot, isFreshSnapshot, isSnapshot, refreshError, registrationStatus, snapshotKey } from "./events-api.js";
 
 const refreshButton = document.querySelector("#refresh");
 const eventList = document.querySelector("#events");
@@ -134,14 +134,27 @@ function eventCard(event, status) {
     return item;
 }
 
-function renderEvents(events, now) {
-    const grouped = { open: [], soon: [], unknown: [], closed: [] };
-    for (const event of events) {
-        grouped[registrationStatus(event, now)].push(event);
+let renderedView;
+
+function sameEvent(a, b) {
+    if (a === b) return true;
+    const keys = Object.keys(a);
+    return keys.length === Object.keys(b).length && keys.every(key => Object.hasOwn(b, key) && a[key] === b[key]);
+}
+
+function renderEvents(grouped) {
+    const statuses = activeFilter === "open" ? ["open"] : Object.keys(grouped);
+    const unchanged = renderedView?.language === language && renderedView.filter === activeFilter
+        && statuses.every(status => grouped[status].length === renderedView.grouped[status].length
+            && grouped[status].every((event, index) => sameEvent(event, renderedView.grouped[status][index])));
+    if (unchanged) {
+        renderedView.grouped = grouped;
+        return;
     }
 
-    for (const status of Object.keys(grouped)) {
-        if (activeFilter === "open" && status !== "open") continue;
+    renderedView = undefined;
+    eventList.replaceChildren();
+    for (const status of statuses) {
         if (!grouped[status].length && activeFilter !== "open") continue;
         const section = document.createElement("section");
         section.className = "event-group group-" + status;
@@ -161,11 +174,7 @@ function renderEvents(events, now) {
         }
         eventList.append(section);
     }
-}
-
-function isSnapshot(snapshot) {
-    return snapshot && isEventList(snapshot.events) && Number.isFinite(snapshot.fetchedAt)
-        && snapshot.fetchedAt > 0 && snapshot.fetchedAt <= Date.now();
+    renderedView = { language, filter: activeFilter, grouped };
 }
 
 function readSnapshot() {
@@ -181,6 +190,29 @@ function readSnapshot() {
 let savedSnapshot = readSnapshot();
 let requestState = "loading";
 let refreshFailure = null;
+let acknowledgments;
+
+async function acknowledgeDisplayed(events) {
+    // A fresh snapshot may have been stored by the worker since the previous view.
+    if (acknowledgments?.snapshot !== savedSnapshot) {
+        acknowledgments = { snapshot: savedSnapshot, sent: new Set(), pending: new Set() };
+    }
+    const { sent, pending } = acknowledgments;
+    const ids = [...new Set(events.map(eventIdentity).filter(id => id && !sent.has(id) && !pending.has(id)))];
+    if (!ids.length) return;
+
+    for (const id of ids) pending.add(id);
+    try {
+        const success = await chrome.runtime.sendMessage({ type: "events-displayed", ids });
+        if (success === true) {
+            for (const id of ids) sent.add(id);
+        }
+    } catch (error) {
+        console.warn("[Utelity] Failed to acknowledge displayed events", error);
+    } finally {
+        for (const id of ids) pending.delete(id);
+    }
+}
 
 for (const button of filterButtons) {
     button.addEventListener("click", () => {
@@ -204,7 +236,6 @@ function renderCurrentView() {
 
     const now = Date.now();
     const events = savedSnapshot.events.filter(event => eventCutoff(event) > now);
-    eventList.replaceChildren();
     filters.hidden = !events.length;
     eventList.hidden = !events.length;
     statusLine.hidden = Boolean(events.length);
@@ -223,16 +254,15 @@ function renderCurrentView() {
     }
 
     if (events.length) {
-        renderEvents(events, now);
-        const displayed = activeFilter === "open"
-            ? events.filter(event => registrationStatus(event, now) === "open")
-            : events;
-        const ids = displayed.map(eventIdentity).filter(Boolean);
-        if (ids.length) {
-            chrome.runtime.sendMessage({ type: "events-displayed", ids }).catch(error => {
-                console.warn("[Utelity] Failed to acknowledge displayed events", error);
-            });
+        const grouped = { open: [], soon: [], unknown: [], closed: [] };
+        for (const event of events) {
+            grouped[registrationStatus(event, now)].push(event);
         }
+        renderEvents(grouped);
+        acknowledgeDisplayed(activeFilter === "open" ? grouped.open : events);
+    } else if (renderedView) {
+        eventList.replaceChildren();
+        renderedView = undefined;
     }
 }
 
