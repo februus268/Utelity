@@ -47,8 +47,8 @@ const messages = {
 let language = "vi";
 try {
     if (localStorage.getItem(languageKey) === "en") language = "en";
-} catch {
-    // Use Vietnamese if browser storage is unavailable.
+} catch (error) {
+    console.warn("[Utelity] Failed to read language preference", error);
 }
 
 let dateFormat;
@@ -172,8 +172,8 @@ function readSnapshot() {
     try {
         const snapshot = JSON.parse(localStorage.getItem(snapshotKey));
         if (isSnapshot(snapshot)) return snapshot;
-    } catch {
-        // An unavailable or invalid cache does not block the API request.
+    } catch (error) {
+        console.warn("[Utelity] Failed to read popup cache", error);
     }
     return null;
 }
@@ -228,7 +228,11 @@ function renderCurrentView() {
             ? events.filter(event => registrationStatus(event, now) === "open")
             : events;
         const ids = displayed.map(eventIdentity).filter(Boolean);
-        if (ids.length) chrome.runtime.sendMessage({ type: "events-displayed", ids }).catch(() => {});
+        if (ids.length) {
+            chrome.runtime.sendMessage({ type: "events-displayed", ids }).catch(error => {
+                console.warn("[Utelity] Failed to acknowledge displayed events", error);
+            });
+        }
     }
 }
 
@@ -236,8 +240,8 @@ languageButton.addEventListener("click", () => {
     language = language === "vi" ? "en" : "vi";
     try {
         localStorage.setItem(languageKey, language);
-    } catch {
-        // The current popup can still switch languages.
+    } catch (error) {
+        console.warn("[Utelity] Failed to save language preference", error);
     }
     applyLanguage();
     renderCurrentView();
@@ -255,7 +259,10 @@ async function loadEvents(force = false) {
         let result = await new Promise((resolve, reject) => {
             function cancel() { reject(signal.reason); }
             signal.addEventListener("abort", cancel, { once: true });
-            chrome.runtime.sendMessage({ type: "refresh-events", force }).then(resolve, () => resolve(null))
+            chrome.runtime.sendMessage({ type: "refresh-events", force }).then(resolve, error => {
+                console.warn("[Utelity] Background refresh unavailable; using direct API request", error);
+                resolve(null);
+            })
                 .finally(() => signal.removeEventListener("abort", cancel));
         });
         if (result?.error) {
@@ -270,11 +277,12 @@ async function loadEvents(force = false) {
         renderCurrentView();
         try {
             localStorage.setItem(snapshotKey, JSON.stringify(savedSnapshot));
-        } catch {
-            // The current popup can still use the latest response.
+        } catch (error) {
+            console.warn("[Utelity] Failed to save popup cache", error);
         }
     } catch (error) {
         refreshFailure ||= refreshError(error);
+        console.warn("[Utelity] Failed to refresh popup events:", refreshFailure);
         requestState = savedSnapshot ? "stale" : "error";
         renderCurrentView();
     } finally {
@@ -291,7 +299,9 @@ chrome.storage.local.get(snapshotKey).then(stored => {
         savedSnapshot = snapshot;
         renderCurrentView();
     }
-}).catch(() => {}).finally(() => {
+}).catch(error => {
+    console.warn("[Utelity] Failed to read shared event cache", error);
+}).finally(() => {
     if (refreshButton.disabled) return;
     if (isFreshSnapshot(savedSnapshot)) {
         requestState = "fresh";
