@@ -63,11 +63,81 @@ test("rejects broken pagination and out-of-order dates instead of treating them 
     await assert.rejects(fetchYouthEvents(now), /dates out of order/);
 });
 
+test("rejects malformed events instead of publishing an empty or partial snapshot", async t => {
+    const now = Date.now();
+    const valid = record("valid", now + hours(2));
+    const malformed = [
+        {},
+        { ...valid, id: "" },
+        { ...valid, tenChuongTrinh: "" },
+        { ...valid, daDuyet: undefined },
+        { ...valid, trangThai: "true" },
+        { ...valid, thoiGianDienRa: "invalid" },
+        { ...valid, thoiGianDienRa: { thoiGianBatDau: "invalid" } },
+    ];
+    const fetch = t.mock.method(globalThis, "fetch");
+    for (const event of malformed) {
+        for (const content of [[event], [valid, event]]) {
+            fetch.mock.mockImplementation(async () => Response.json({ number: 0, totalPages: 1, content }));
+            await assert.rejects(fetchEventSnapshot(AbortSignal.timeout(1000)), { message: "payload" });
+        }
+    }
+});
+
+test("accepts valid undated, inactive and elapsed events without publishing them", async t => {
+    const now = Date.now();
+    t.mock.method(globalThis, "fetch", async () => Response.json({
+        number: 0, totalPages: 1, last: true,
+        content: [
+            record("undated", now, { thoiGianDienRa: null }),
+            record("inactive", now + hours(2), { trangThai: false }),
+            record("past", now - hours(1)),
+        ],
+    }));
+    assert.deepEqual(await fetchYouthEvents(now), []);
+});
+
+test("rejects contradictory last flags and unexpected empty pages", async t => {
+    const now = Date.now();
+    const upcoming = record("upcoming", now + hours(2));
+    const fetch = t.mock.method(globalThis, "fetch");
+    for (const page of [
+        { number: 0, totalPages: 2, last: true, content: [upcoming] },
+        { number: 0, totalPages: 1, last: false, content: [upcoming] },
+        { number: 0, totalPages: 1, last: "true", content: [upcoming] },
+        { number: 0, totalPages: 0, last: false, content: [] },
+        { number: 0, totalPages: 2, last: false, content: [] },
+    ]) {
+        fetch.mock.mockImplementation(async () => Response.json(page));
+        await assert.rejects(fetchEventSnapshot(AbortSignal.timeout(1000)), { message: "payload" });
+    }
+    fetch.mock.mockImplementation(async url => {
+        const number = Number(new URL(url).searchParams.get("page"));
+        return Response.json(number === 0
+            ? { number, totalPages: 2, last: false, content: [upcoming] }
+            : { number, totalPages: 2, last: false, content: [record("later-page", now + hours(1))] });
+    });
+    await assert.rejects(fetchEventSnapshot(AbortSignal.timeout(1000)), { message: "payload" });
+});
+
+test("follows a consistent last flag through to the final page", async t => {
+    const now = Date.now();
+    const fetch = t.mock.method(globalThis, "fetch", async url => {
+        const number = Number(new URL(url).searchParams.get("page"));
+        return Response.json({
+            number, totalPages: 2, last: number === 1,
+            content: [record(String(number), now + hours(2 - number))],
+        });
+    });
+    assert.deepEqual((await fetchYouthEvents(now)).map(event => event.source_event_id), ["1", "0"]);
+    assert.equal(fetch.mock.callCount(), 2);
+});
+
 const now = Date.parse("2026-11-29T10:00:00Z");
 const deadline = new Date(now + 3600000).toISOString();
 
 test("returns a legitimate empty Youth response and uses no other host", async t => {
-    const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ number: 0, totalPages: 0, content: [] }));
+    const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ number: 0, totalPages: 0, last: true, content: [] }));
     const snapshot = await fetchEventSnapshot(AbortSignal.timeout(1000));
     assert.deepEqual(snapshot.events, []);
     assert.equal(fetch.mock.callCount(), 1);
