@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Utelity",
     "version": "1.0.0",
-    "description": "Xem sự kiện Youth HCMUTE trong trình duyệt.",
+    "description": "Find upcoming HCM-UTE events, check registration deadlines, and open official sign-up links from your Edge toolbar.",
     "action": {
         "default_popup": "popup.html",
         "default_title": "Xem sự kiện Utelity",
