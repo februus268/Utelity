@@ -36,6 +36,8 @@ function descriptionText(description) {
 }
 
 function descriptionDetails(description) {
+    if (!description) return { rules_url: null, registration_url: null, event_time_text: null };
+
     let rules = null;
     let registration = null;
     const plain = descriptionText(description);
@@ -56,8 +58,9 @@ function descriptionDetails(description) {
         }
         if (!match) continue;
         let raw = match[0].replace(/[.,;!?*\]]+$/, "");
-        while (raw.endsWith(")") && (raw.match(/\)/g)?.length ?? 0) > (raw.match(/\(/g)?.length ?? 0)) {
-            raw = raw.slice(0, -1);
+        if (raw.endsWith(")")) {
+            const excess = (raw.match(/\)/g)?.length ?? 0) - (raw.match(/\(/g)?.length ?? 0);
+            if (excess > 0) raw = raw.slice(0, -Math.min(excess, raw.match(/\)+$/)[0].length));
         }
         const url = link(raw);
         if (label.toLowerCase() === "thể lệ") rules ||= url;
@@ -69,7 +72,10 @@ function descriptionDetails(description) {
     return { rules_url: rules, registration_url: registration, event_time_text: eventTime ?? null };
 }
 
-function normalizeEvent(record) {
+function readEventSummary(record) {
+    if (!record || typeof record !== "object" || Array.isArray(record)) {
+        throw new Error("Youth HCMUTE returned an invalid event");
+    }
     const id = text(record.id);
     const title = text(record.tenChuongTrinh);
     if (!id || !title || typeof record.daDuyet !== "boolean" || typeof record.trangThai !== "boolean") {
@@ -82,6 +88,10 @@ function normalizeEvent(record) {
         || (eventWindow?.thoiGianBatDau != null && eventStart === null)) {
         throw new Error("Youth HCMUTE returned an invalid event start time");
     }
+    return { id, title, eventStart, starts: Date.parse(eventStart) };
+}
+
+function normalizeEvent(record, { id, title, eventStart }) {
     const cover = text(record.anhBia);
     return {
         source: "youth_hcmute",
@@ -132,11 +142,8 @@ export async function fetchYouthEvents(now, signal = AbortSignal.timeout(7000)) 
         totalPages = page.totalPages;
 
         for (const record of page.content) {
-            if (!record || typeof record !== "object" || Array.isArray(record)) {
-                throw new Error("Youth HCMUTE returned an invalid event");
-            }
-            const event = normalizeEvent(record);
-            const starts = Date.parse(event.event_starts_at);
+            const summary = readEventSummary(record);
+            const { id, starts } = summary;
             if (Number.isFinite(starts)) {
                 if (starts > previousStart) throw new Error("Youth HCMUTE returned dates out of order");
                 previousStart = starts;
@@ -144,19 +151,19 @@ export async function fetchYouthEvents(now, signal = AbortSignal.timeout(7000)) 
             }
 
             const updated = timestamp(record.lastModifiedDate) ?? timestamp(record.creationDate) ?? "";
-            const current = latest.get(event.source_event_id);
+            const current = latest.get(id);
             if (!current || updated >= current.updated) {
-                latest.set(event.source_event_id, {
-                    event, updated, visible: record.daDuyet === true && record.trangThai === true && starts > now,
-                });
+                const visible = record.daDuyet && record.trangThai && starts > now;
+                // Keep hidden revisions for deduplication without parsing their unused public fields.
+                latest.set(id, { updated, starts, event: visible ? normalizeEvent(record, summary) : null });
             }
         }
 
         // The API sorts by start time. Two elapsed starts confirm the cutoff without walking the archive.
         if (pastCount >= 2 || index + 1 >= page.totalPages) {
-            return [...latest.values()].filter(entry => entry.visible).map(entry => entry.event)
-                .sort((a, b) => Date.parse(a.event_starts_at) - Date.parse(b.event_starts_at)
-                    || a.source_event_id.localeCompare(b.source_event_id));
+            return [...latest.values()].filter(entry => entry.event)
+                .sort((a, b) => a.starts - b.starts || a.event.source_event_id.localeCompare(b.event.source_event_id))
+                .map(entry => entry.event);
         }
     }
 }
