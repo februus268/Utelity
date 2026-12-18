@@ -75,12 +75,21 @@ function appendText(parent, tag, value) {
     parent.append(element);
 }
 
-function addDate(item, label, value, sourceTime = "") {
+function addDate(item, label, value, sourceTime = "", emphasized = false) {
     if (!value) return;
     const date = new Date(value);
     if (!Number.isNaN(date.getTime())) {
         const suffix = sourceTime ? " · " + sourceTime : "";
-        appendText(item, "p", label + " " + dateFormat.format(date) + suffix);
+        const row = document.createElement("p");
+        row.className = emphasized ? "event-date is-deadline" : "event-date";
+        const caption = document.createElement("span");
+        caption.className = "date-label";
+        caption.textContent = label;
+        const formatted = document.createElement("span");
+        formatted.className = "date-value";
+        formatted.textContent = dateFormat.format(date) + suffix;
+        row.append(caption, formatted);
+        item.append(row);
     }
 }
 
@@ -113,7 +122,7 @@ function eventCard(event, status) {
     }
     addDate(body, copy.eventDate, event.event_starts_at, event.event_time_text);
     if (status === "soon") addDate(body, copy.opens, event.registration_starts_at);
-    addDate(body, copy.deadline, event.registration_ends_at, event.registration_time_text);
+    addDate(body, copy.deadline, event.registration_ends_at, event.registration_time_text, true);
 
     const links = document.createElement("div");
     links.className = "event-links";
@@ -161,6 +170,7 @@ function renderEvents(grouped) {
         const heading = document.createElement("h2");
         heading.className = "group-heading";
         heading.textContent = messages[language][status];
+        heading.dataset.count = String(grouped[status].length);
         section.append(heading);
         if (grouped[status].length) {
             const list = document.createElement("ul");
@@ -227,6 +237,7 @@ for (const button of filterButtons) {
 function renderCurrentView() {
     const copy = messages[language];
     const failure = copy.failureReasons[refreshFailure];
+    statusLine.dataset.state = requestState;
     if (!savedSnapshot) {
         freshnessLine.hidden = true;
         statusLine.hidden = false;
@@ -241,6 +252,7 @@ function renderCurrentView() {
     statusLine.hidden = Boolean(events.length);
     freshnessLine.hidden = false;
     freshnessLine.classList.toggle("is-stale", requestState === "stale");
+    freshnessLine.classList.toggle("is-loading", requestState === "loading");
     const updated = copy.lastLoaded + " " + dateTimeFormat.format(savedSnapshot.fetchedAt);
     if (requestState === "stale") {
         freshnessLine.textContent = copy.stale + " " + updated;
@@ -257,6 +269,9 @@ function renderCurrentView() {
         const grouped = { open: [], soon: [], unknown: [], closed: [] };
         for (const event of events) {
             grouped[registrationStatus(event, now)].push(event);
+        }
+        for (const button of filterButtons) {
+            button.dataset.count = String(button.dataset.filter === "open" ? grouped.open.length : events.length);
         }
         renderEvents(grouped);
         acknowledgeDisplayed(activeFilter === "open" ? grouped.open : events);

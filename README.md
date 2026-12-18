@@ -20,6 +20,7 @@ Tiện ích đọc trực tiếp API JSON của Youth HCMUTE, chỉ hiển thị
 | [extension/](extension/) | Manifest V3, popup VI/EN, bộ đọc API và thông báo sự kiện mới. |
 | [extension/youth-events.js](extension/youth-events.js) | Phân trang và chuẩn hóa các trường sự kiện công khai từ API Youth. |
 | [tools/package-extension.ps1](tools/package-extension.ps1) | Đóng ZIP từ Git và rút gọn các mô-đun JavaScript. |
+| [tools/generate-brand.ps1](tools/generate-brand.ps1) | Tạo lại logo và icon PNG của Utelity từ hình học gốc. |
 | [tests/](tests/) | Kiểm thử định dạng Youth và luồng tải dữ liệu. |
 | [docs/](docs/) | Tài liệu sản phẩm và nghiên cứu nguồn sự kiện. |
 

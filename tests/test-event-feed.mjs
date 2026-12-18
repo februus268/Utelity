@@ -498,6 +498,9 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
     assert.equal(redraws, 1);
     assert.equal(list.children.length, 2);
     assert.equal(acknowledged.length, 1);
+    assert.equal(all.dataset.count, "2");
+    assert.equal(open.dataset.count, "1");
+    assert.equal(list.children[0].children[0].dataset.count, "1");
 
     open.listeners.click();
     assert.equal(redraws, 2);
@@ -533,5 +536,6 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
     refreshResult = { error: "network" };
     await refresh.listeners.click();
     assert.equal(redraws, 5);
+    assert.equal(selectors["#status"].dataset.state, "stale");
     assert.equal(selectors["#freshness"].textContent.startsWith("Showing the saved list."), true);
 });
