@@ -11,6 +11,59 @@ const record = (id, time, fields = {}) => ({
     ...fields,
 });
 
+test("preserves public benefit evidence, cover IDs and timezone-aware dates", async t => {
+    const now = Date.parse("2026-12-22T00:00:00Z");
+    const start = "2026-12-24T09:00:00+07:00";
+    const coverId = "6afe743119161008475e1ebd";
+    const dates = [
+        record("drl", Date.parse(start), {
+            quyenLoiThamGia: "  Điểm rèn luyện  ", anhBia: coverId,
+            thoiGianDienRa: { thoiGianBatDau: start, thoiGianKetThuc: null },
+            thoiGianDangKy: { thoiGianBatDau: "2026-12-23T09:00:00+07:00", thoiGianKetThuc: null },
+        }),
+        record("ctxh", Date.parse(start), { quyenLoiThamGia: "Điểm CTXH", anhBia: "../../invalid" }),
+        record("missing", Date.parse(start), { hoatDong: { tinhDiem: true } }),
+        record("negative", Date.parse(start), { quyenLoiThamGia: "Không có điểm rèn luyện" }),
+    ];
+    t.mock.method(globalThis, "fetch", async () => Response.json({ number: 0, totalPages: 1, content: dates }));
+    const events = Object.fromEntries((await fetchYouthEvents(now)).map(event => [event.source_event_id, event]));
+    assert.equal(events.drl.participation_benefits, "Điểm rèn luyện");
+    assert.equal(events.ctxh.participation_benefits, "Điểm CTXH");
+    assert.equal(events.missing.participation_benefits, null);
+    assert.equal(events.negative.participation_benefits, "Không có điểm rèn luyện");
+    assert.equal(events.drl.cover_image_url, `https://api.hcmute.edu.vn:8443/zuul/youth-hcmute/rest/file/view/${coverId}`);
+    assert.equal(events.ctxh.cover_image_url, null);
+    assert.equal(events.missing.cover_image_url, null);
+    assert.equal(events.drl.event_starts_at, "2026-12-24T02:00:00.000Z");
+    assert.equal(events.drl.registration_starts_at, "2026-12-23T02:00:00.000Z");
+    assert.equal(events.drl.event_ends_at, null);
+    assert.equal(events.drl.registration_ends_at, null);
+});
+
+test("does not infer an event clock from registration text", async t => {
+    const now = Date.now();
+    t.mock.method(globalThis, "fetch", async () => Response.json({
+        number: 0, totalPages: 1,
+        content: [record("date-only", now + hours(2), {
+            moTa: "Thời gian: 24/12/2026\nThời gian đăng ký: đến 23:59",
+        })],
+    }));
+    const [event] = await fetchYouthEvents(now);
+    assert.equal(event.event_time_text, null);
+    assert.equal(event.registration_url, null);
+    assert.equal(event.rules_url, null);
+});
+
+test("rejects malformed page content and timezone-free event starts", async t => {
+    const now = Date.now();
+    const fetch = t.mock.method(globalThis, "fetch", async () => Response.json({ number: 0, totalPages: 1, content: {} }));
+    await assert.rejects(fetchYouthEvents(now), /pagination/);
+    fetch.mock.mockImplementation(async () => Response.json({ number: 0, totalPages: 1,
+        content: [record("no-offset", now + hours(1), { thoiGianDienRa: { thoiGianBatDau: "2026-12-24T09:00:00" } })],
+    }));
+    await assert.rejects(fetchYouthEvents(now), /invalid event start time/);
+});
+
 test("reads the sorted Youth JSON API and emits only approved public event fields", async t => {
     const now = Date.now();
     const dates = [record("hidden", now + hours(5), { daDuyet: false }),

@@ -20,14 +20,17 @@ Tiện ích đọc trực tiếp API JSON của Youth HCMUTE, chỉ hiển thị
 | [extension/](extension/) | Manifest V3, popup VI/EN, bộ đọc API và thông báo sự kiện mới. |
 | [extension/youth-events.js](extension/youth-events.js) | Phân trang và chuẩn hóa các trường sự kiện công khai từ API Youth. |
 | [tools/package-extension.ps1](tools/package-extension.ps1) | Đóng ZIP từ Git và rút gọn các mô-đun JavaScript. |
-| [utelity/](utelity/) và [database/](database/) | Công cụ Python và schema cơ sở dữ liệu phục vụ vận hành cũ. |
 | [tests/](tests/) | Kiểm thử định dạng Youth và luồng tải dữ liệu. |
+| [docs/](docs/) | Tài liệu sản phẩm và nghiên cứu nguồn sự kiện. |
+
+## Kiến trúc cũ
+
+Backend FastAPI, công cụ Python, schema PostgreSQL, dữ liệu mẫu và bộ kiểm thử Python được lưu tại nhánh [archive/legacy-backend](https://github.com/februus268/Utelity/tree/archive/legacy-backend). Nhánh phát triển hiện tại sử dụng API Youth trực tiếp trong extension và kiểm thử bằng Node.js.
 
 ## Kiểm thử và đóng gói
 
 ```powershell
 node --test tests/test-event-feed.mjs
-python -m unittest discover -s tests -v
 ./tools/package-extension.ps1 -Ref main
 ```
 
