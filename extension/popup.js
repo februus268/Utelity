@@ -189,7 +189,9 @@ function addDate(item, label, value, sourceTime = "", emphasized = false) {
         const formatted = document.createElement("span");
         formatted.className = "date-value";
         formatted.textContent = dateFormat.format(date) + suffix;
-        row.append(caption, formatted);
+        const details = document.createElement("span");
+        details.append(caption, " ", formatted);
+        row.append(details);
         item.append(row);
     }
 }
