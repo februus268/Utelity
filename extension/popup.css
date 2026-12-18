@@ -16,6 +16,7 @@
   --gutter: 16px;
   --radius: 14px;
   --ease: cubic-bezier(.2, .8, .2, 1);
+  --brand-cycle: 4.8s;
 }
 
 * { box-sizing: border-box; }
@@ -52,7 +53,7 @@ body {
   flex: 0 0 40px;
   width: 40px;
   height: 40px;
-  animation: brand-icon-in 500ms var(--ease) both;
+  animation: brand-icon-loop var(--brand-cycle) var(--ease) infinite both;
 }
 .brand-wordmark {
   display: inline-flex;
@@ -66,7 +67,7 @@ body {
 }
 .brand-wordmark > span {
   display: inline-block;
-  animation: brand-letter 420ms var(--ease) both;
+  animation: brand-letter-loop var(--brand-cycle) var(--ease) infinite both;
 }
 .brand-wordmark > span:nth-child(2) { animation-delay: 45ms; }
 .brand-wordmark > span:nth-child(3) { animation-delay: 90ms; }
@@ -441,13 +442,13 @@ button:active:enabled, .event-links a:active { transform: scale(.96); }
   from { opacity: .65; transform: translateY(5px); }
   to { opacity: 1; transform: translateY(0); }
 }
-@keyframes brand-icon-in {
-  from { opacity: 0; transform: scale(.8) rotate(-8deg); }
-  to { opacity: 1; transform: scale(1) rotate(0); }
+@keyframes brand-icon-loop {
+  0%, 100% { opacity: .8; transform: scale(.94) rotate(-4deg); }
+  10%, 90% { opacity: 1; transform: scale(1) rotate(0); }
 }
-@keyframes brand-letter {
-  from { opacity: 0; transform: translateX(-5px) translateY(5px); color: var(--mint); }
-  to { opacity: 1; transform: translate(0); color: #f8faff; }
+@keyframes brand-letter-loop {
+  0%, 100% { opacity: .4; transform: translateX(-4px) translateY(4px); color: var(--mint); }
+  10%, 90% { opacity: 1; transform: translate(0); color: #f8faff; }
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes status-pulse {
