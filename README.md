@@ -8,7 +8,7 @@
   <a href="https://github.com/februus268/Utelity/issues"><img alt="Feedback" src="https://img.shields.io/github/issues/februus268/Utelity?style=flat-square&amp;label=Feedback"></a>
 </p>
 
-![Utelity in a macOS-style window with event filters and a registration button](docs/images/social-preview.jpg)
+![Utelity v1.0.0 showing the English popup, event filters, and a registration button](docs/images/social-preview.jpg)
 
 **Utelity is a Chrome and Edge extension for finding upcoming HCM-UTE events and signing up before the deadline.** It fetches listings directly from Youth HCMUTE and puts dates, registration status, participation benefits, and official links in a popup on your browser toolbar.
 
