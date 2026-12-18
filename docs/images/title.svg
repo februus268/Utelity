@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="660" height="76" viewBox="0 0 660 76" role="img" aria-labelledby="title">
+  <title id="title">Utelity | HCM-UTE Events</title>
+  <style>
+    .label { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; font-size: 42px; fill: #1f2328; }
+    .divider { stroke: #6e7781; }
+    .accent { fill: #0969da; animation: underline 4.8s ease-in-out infinite; transform-origin: 50% 50%; }
+    @keyframes underline { 0%, 100% { transform: scaleX(.45); opacity: .55; } 38%, 72% { transform: scaleX(1); opacity: 1; } }
+    @media (prefers-color-scheme: dark) { .label { fill: #f0f6fc; } .divider { stroke: #8b949e; } .accent { fill: #58a6ff; } }
+    @media (prefers-reduced-motion: reduce) { .accent { animation: none; } }
+  </style>
+  <text class="label" x="233" y="47" text-anchor="end" font-weight="700">Utelity</text>
+  <path class="divider" d="M255 19v32" stroke-width="3" stroke-linecap="round"/>
+  <text class="label" x="277" y="47" font-weight="600">HCM-UTE Events</text>
+  <rect class="accent" x="282" y="63" width="96" height="3" rx="1.5"/>
+</svg>

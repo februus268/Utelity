@@ -1,4 +1,5 @@
 import { eventCutoff, eventIdentity, fetchEventSnapshot, isFreshSnapshot, isSnapshot, refreshError, registrationStatus, snapshotKey } from "./events-api.js";
+import { createEventTranslator } from "./event-translation.js";
 
 const refreshButton = document.querySelector("#refresh");
 const eventList = document.querySelector("#events");
@@ -8,7 +9,17 @@ let activeFilter = "all";
 const statusLine = document.querySelector("#status");
 const freshnessLine = document.querySelector("#freshness");
 const languageButton = document.querySelector("#language");
+const translationTools = document.querySelector("#translation-tools");
+const translationStatus = document.querySelector("#translation-status");
+const translateButton = document.querySelector("#translate");
 const languageKey = "utelity.language";
+const eventTranslator = createEventTranslator({ storage: {
+    getItem: key => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+} });
+const translationTargets = new Map();
+let translationTask;
+let translationState;
 const messages = {
     vi: {
         locale: "vi-VN", switchTo: "Chuyển sang tiếng Anh", refresh: "Tải lại",
@@ -69,18 +80,119 @@ function applyLanguage() {
     dateTimeFormat = new Intl.DateTimeFormat(copy.locale, { dateStyle: "short", timeStyle: "short", timeZone });
 }
 
-function appendText(parent, tag, value) {
+function appendEventText(parent, tag, source, className = "") {
     const element = document.createElement(tag);
-    element.textContent = value;
+    if (className) element.className = className;
+    source = String(source);
+    const translated = language === "en" ? eventTranslator.lookup(source) : undefined;
+    element.textContent = translated ?? source;
+    element.lang = translated === undefined ? "vi" : "en";
+    if (translated !== undefined && translated !== source) element.title = source;
+    if (language === "en" && translated === undefined) {
+        if (!translationTargets.has(source)) translationTargets.set(source, []);
+        translationTargets.get(source).push(element);
+    }
     parent.append(element);
 }
 
-function addDate(item, label, value, sourceTime = "") {
+function showTranslationStatus(state, progress) {
+    translationState = state;
+    const messages = {
+        checking: "Checking on-device translation…",
+        downloading: Number.isFinite(progress) ? `Downloading translation model… ${progress}%` : "Preparing translation model…",
+        translating: "Translating events on your device…",
+        needsDownload: "Download the translation model to translate events.",
+        unsupported: "On-device translation is unavailable. Showing original text.",
+        failed: "Some events could not be translated. Showing original text.",
+    };
+    const message = messages[state];
+    translationTools.hidden = language !== "en" || !translationTargets.size || !message;
+    if (translationTools.hidden) return;
+    translationStatus.textContent = message;
+    translateButton.hidden = state !== "needsDownload" && state !== "failed";
+    translateButton.textContent = state === "needsDownload" ? "Enable" : "Retry";
+}
+
+function applyEventTranslation(source, translated) {
+    for (const element of translationTargets.get(source) ?? []) {
+        element.textContent = translated;
+        element.lang = "en";
+        if (translated !== source) element.title = source;
+    }
+    translationTargets.delete(source);
+}
+
+async function runTranslation(task) {
+    const state = await eventTranslator.translate(() => translationTargets.keys(), {
+        signal: task.controller.signal,
+        onStatus(state, progress) {
+            if (translationTask === task) showTranslationStatus(state, progress);
+        },
+        onTranslation(source, translated) {
+            if (translationTask === task) applyEventTranslation(source, translated);
+        },
+    });
+    if (translationTask !== task) return;
+    translationTask = undefined;
+    showTranslationStatus(state);
+    if (state === "complete" && translationTargets.size) startTranslation();
+}
+
+function startTranslation(retry = false) {
+    if (language !== "en" || !translationTargets.size) {
+        translationTools.hidden = true;
+        return;
+    }
+    if (translationTask) {
+        translationTools.hidden = false;
+        return;
+    }
+    if (!retry && ["needsDownload", "unsupported", "failed"].includes(translationState)) {
+        showTranslationStatus(translationState);
+        return;
+    }
+    const task = { controller: new AbortController() };
+    translationTask = task;
+    showTranslationStatus("checking");
+    runTranslation(task).catch(error => {
+        if (translationTask !== task) return;
+        console.warn("[Utelity] Translation stopped", error.name);
+        translationTask = undefined;
+        showTranslationStatus("failed");
+    });
+}
+
+function stopTranslation() {
+    const task = translationTask;
+    translationTask = undefined;
+    task?.controller.abort();
+    translationState = undefined;
+    translationTargets.clear();
+    translationTools.hidden = true;
+    eventTranslator.flush();
+}
+
+function addDate(item, label, value, sourceTime = "", emphasized = false) {
     if (!value) return;
     const date = new Date(value);
     if (!Number.isNaN(date.getTime())) {
-        const suffix = sourceTime ? " · " + sourceTime : "";
-        appendText(item, "p", label + " " + dateFormat.format(date) + suffix);
+        const time = language === "en" && typeof sourceTime === "string"
+            ? sourceTime.replace(/\b(\d{1,2})[gh](\d{2})?\b/gi, (_, hour, minute) => `${hour.padStart(2, "0")}:${minute ?? "00"}`)
+                .replace(/\s*(?:đến|tới)\s*/gi, " – ")
+            : sourceTime;
+        const suffix = time ? " · " + time : "";
+        const row = document.createElement("p");
+        row.className = emphasized ? "event-date is-deadline" : "event-date";
+        const caption = document.createElement("span");
+        caption.className = "date-label";
+        caption.textContent = label;
+        const formatted = document.createElement("span");
+        formatted.className = "date-value";
+        formatted.textContent = dateFormat.format(date) + suffix;
+        const details = document.createElement("span");
+        details.append(caption, " ", formatted);
+        row.append(details);
+        item.append(row);
     }
 }
 
@@ -104,16 +216,13 @@ function eventCard(event, status) {
     item.className = "event";
     const body = document.createElement("div");
     body.className = "event-body";
-    appendText(body, "h3", event.title);
+    appendEventText(body, "h3", event.title);
     if (event.participation_benefits) {
-        const benefits = document.createElement("p");
-        benefits.className = "benefits";
-        benefits.textContent = event.participation_benefits;
-        body.append(benefits);
+        appendEventText(body, "p", event.participation_benefits, "benefits");
     }
     addDate(body, copy.eventDate, event.event_starts_at, event.event_time_text);
     if (status === "soon") addDate(body, copy.opens, event.registration_starts_at);
-    addDate(body, copy.deadline, event.registration_ends_at, event.registration_time_text);
+    addDate(body, copy.deadline, event.registration_ends_at, event.registration_time_text, true);
 
     const links = document.createElement("div");
     links.className = "event-links";
@@ -153,6 +262,7 @@ function renderEvents(grouped) {
     }
 
     renderedView = undefined;
+    translationTargets.clear();
     eventList.replaceChildren();
     for (const status of statuses) {
         if (!grouped[status].length && activeFilter !== "open") continue;
@@ -161,6 +271,7 @@ function renderEvents(grouped) {
         const heading = document.createElement("h2");
         heading.className = "group-heading";
         heading.textContent = messages[language][status];
+        heading.dataset.count = String(grouped[status].length);
         section.append(heading);
         if (grouped[status].length) {
             const list = document.createElement("ul");
@@ -227,7 +338,9 @@ for (const button of filterButtons) {
 function renderCurrentView() {
     const copy = messages[language];
     const failure = copy.failureReasons[refreshFailure];
+    statusLine.dataset.state = requestState;
     if (!savedSnapshot) {
+        translationTools.hidden = true;
         freshnessLine.hidden = true;
         statusLine.hidden = false;
         statusLine.textContent = requestState === "error" && failure ? failure + " " + copy.error : copy[requestState];
@@ -241,6 +354,7 @@ function renderCurrentView() {
     statusLine.hidden = Boolean(events.length);
     freshnessLine.hidden = false;
     freshnessLine.classList.toggle("is-stale", requestState === "stale");
+    freshnessLine.classList.toggle("is-loading", requestState === "loading");
     const updated = copy.lastLoaded + " " + dateTimeFormat.format(savedSnapshot.fetchedAt);
     if (requestState === "stale") {
         freshnessLine.textContent = copy.stale + " " + updated;
@@ -258,15 +372,21 @@ function renderCurrentView() {
         for (const event of events) {
             grouped[registrationStatus(event, now)].push(event);
         }
+        for (const button of filterButtons) {
+            button.dataset.count = String(button.dataset.filter === "open" ? grouped.open.length : events.length);
+        }
         renderEvents(grouped);
         acknowledgeDisplayed(activeFilter === "open" ? grouped.open : events);
     } else if (renderedView) {
         eventList.replaceChildren();
         renderedView = undefined;
+        translationTargets.clear();
     }
+    startTranslation();
 }
 
 languageButton.addEventListener("click", () => {
+    stopTranslation();
     language = language === "vi" ? "en" : "vi";
     try {
         localStorage.setItem(languageKey, language);
@@ -276,6 +396,8 @@ languageButton.addEventListener("click", () => {
     applyLanguage();
     renderCurrentView();
 });
+translateButton.addEventListener("click", () => startTranslation(true));
+globalThis.addEventListener?.("pagehide", stopTranslation);
 
 async function loadEvents(force = false) {
     if (refreshButton.disabled) return;

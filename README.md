@@ -1,37 +1,46 @@
-# Utelity
+<h1 align="center">
+  <img src="docs/images/title.svg" alt="Utelity | HCM-UTE Events" width="660">
+</h1>
 
-Utelity giúp sinh viên HCM-UTE theo dõi các sự kiện Youth và kiểm tra hạn đăng ký ngay trong trình duyệt. Tải bản ổn định tại [Utelity-Releases](https://github.com/februus268/Utelity-Releases/releases/latest).
+<p align="center">
+  <a href="https://github.com/februus268/Utelity-Releases/releases/latest"><img alt="Download Utelity" src="https://img.shields.io/github/v/release/februus268/Utelity-Releases?style=flat-square&amp;logo=github&amp;label=Download%20Utelity"></a>
+  <a href="extension/manifest.json"><img alt="Extension Manifest V3" src="https://img.shields.io/badge/Extension-Manifest%20V3-0B57D0?style=flat-square"></a>
+  <a href="https://github.com/februus268/Utelity/issues"><img alt="Feedback" src="https://img.shields.io/github/issues/februus268/Utelity?style=flat-square&amp;label=Feedback"></a>
+</p>
 
-## Luồng dữ liệu
+![Utelity in a macOS-style window with event filters and a registration button](docs/images/social-preview.jpg)
 
-```mermaid
-flowchart LR
-    Youth["API JSON Youth HCMUTE"] --> Extension["Service worker Utelity"]
-    Extension --> Popup["Popup và badge"]
-    Extension <--> Cache["Bản lưu trên trình duyệt"]
-```
+**Utelity is a Chrome and Edge extension for finding upcoming HCM-UTE events and signing up before the deadline.** It fetches listings directly from Youth HCMUTE and puts dates, registration status, participation benefits, and official links in a popup on your browser toolbar.
 
-Tiện ích đọc trực tiếp API JSON của Youth HCMUTE, chỉ hiển thị sự kiện được duyệt, đang hoạt động và chưa đến giờ bắt đầu. Service worker kiểm tra mỗi 5 phút khi trình duyệt hoạt động. Nút **Tải lại** kiểm tra ngay. Nếu API tạm thời lỗi, popup hiển thị bản lưu còn sự kiện sắp tới và ghi rõ trạng thái.
+## What you can do
 
-## Cấu trúc
+- Filter for events that are still accepting registrations.
+- Check event dates, deadlines, and available conduct or community service points.
+- Open the registration form, rules, or official announcement when a link is available.
+- Switch to **EN** to use the English interface and translate event text on supported browsers.
 
-| Vị trí | Vai trò |
+## Install
+
+1. Open the [latest release](https://github.com/februus268/Utelity-Releases/releases/latest), download the ZIP from **Assets**, and extract it.
+2. Open `chrome://extensions` in Chrome or `edge://extensions` in Edge.
+3. Turn on **Developer mode**, select **Load unpacked**, and choose the folder containing `manifest.json`.
+4. Open Utelity from the **Extensions** menu. Pin it to the toolbar for quick access.
+
+## Data and privacy
+
+Utelity retrieves approved, active, upcoming events directly from the Youth HCMUTE API. The background worker checks for updates every five minutes while the browser is running. Use **Refresh** to check immediately. If an update fails, the popup can show the last saved list and indicate that it is out of date.
+
+Event snapshots and translations are stored on your device. English translation uses the browser's on-device Translator API when Vietnamese-to-English translation is available. The first translation may require a model download. Utelity keeps the original Vietnamese text available.
+
+## Development
+
+| Directory | Contents |
 | --- | --- |
-| [extension/](extension/) | Manifest V3, popup VI/EN, bộ đọc API và thông báo sự kiện mới. |
-| [extension/youth-events.js](extension/youth-events.js) | Phân trang và chuẩn hóa các trường sự kiện công khai từ API Youth. |
-| [tools/package-extension.ps1](tools/package-extension.ps1) | Đóng ZIP từ Git và rút gọn các mô-đun JavaScript. |
-| [tests/](tests/) | Kiểm thử định dạng Youth và luồng tải dữ liệu. |
-| [docs/](docs/) | Tài liệu sản phẩm và nghiên cứu nguồn sự kiện. |
-
-## Kiến trúc cũ
-
-Backend FastAPI, công cụ Python, schema PostgreSQL, dữ liệu mẫu và bộ kiểm thử Python được lưu tại nhánh [archive/legacy-backend](https://github.com/februus268/Utelity/tree/archive/legacy-backend). Nhánh phát triển hiện tại sử dụng API Youth trực tiếp trong extension và kiểm thử bằng Node.js.
-
-## Kiểm thử và đóng gói
+| [extension/](extension/) | Popup, API client, translation, and toolbar badge |
+| [tests/](tests/) | Tests for event data, caching, and translation |
+| [tools/](tools/) | Extension packaging and icon generation |
 
 ```powershell
 node --test tests/test-event-feed.mjs
 ./tools/package-extension.ps1 -Ref main
 ```
-
-Đóng gói cần Git, Node.js và pnpm. Giải nén file `Utelity-<phiên bản>.zip` rồi nạp thư mục qua **Load unpacked** trong Chrome hoặc Edge.

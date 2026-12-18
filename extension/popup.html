@@ -9,11 +9,11 @@
 </head>
 <body>
   <main class="app">
-    <header class="heading" data-enter>
+    <header class="heading">
       <div class="heading-bar">
         <div class="heading-identity">
-          <img class="brand-icon" src="icons/icon48.png" alt="" width="28" height="28">
-          <span>Utelity</span>
+          <img class="brand-icon" src="icons/icon48.png" alt="" width="40" height="40">
+          <span class="brand-wordmark" role="img" aria-label="Utelity"><span aria-hidden="true">U</span><span aria-hidden="true">t</span><span aria-hidden="true">e</span><span aria-hidden="true">l</span><span aria-hidden="true">i</span><span aria-hidden="true">t</span><span aria-hidden="true">y</span></span>
         </div>
         <div class="heading-controls">
           <button id="language" type="button" aria-label="Chuyển sang tiếng Anh">EN</button>
@@ -28,8 +28,12 @@
         <button type="button" data-filter="open" data-message="filterOpen" aria-pressed="false">Mở đăng ký</button>
       </div>
       <p id="freshness" class="freshness" role="status" hidden></p>
+      <div id="translation-tools" class="translation-tools" hidden>
+        <p id="translation-status" role="status"></p>
+        <button id="translate" type="button" hidden>Translate</button>
+      </div>
     </div>
-    <p id="status" class="status" role="status">Đang tải sự kiện…</p>
+    <p id="status" class="status" role="status" data-state="loading">Đang tải sự kiện…</p>
     <div id="events" class="events" aria-label="Danh sách sự kiện" hidden></div>
   </main>
 </body>
