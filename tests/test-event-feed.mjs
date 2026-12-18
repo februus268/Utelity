@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchYouthEvents } from "../extension/youth-events.js";
 import { eventCutoff, fetchEventSnapshot, isFreshSnapshot, isSnapshot, registrationStatus, snapshotKey } from "../extension/events-api.js";
+import { createEventTranslator } from "../extension/event-translation.js";
 
 const iso = time => new Date(time).toISOString();
 const hours = count => count * 60 * 60 * 1000;
@@ -425,12 +426,12 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
     t.mock.method(Date, "now", () => clock);
     t.mock.method(console, "warn", () => {});
     const openEvent = {
-        source: "youth_hcmute", source_event_id: "open", title: "Open event",
+        source: "youth_hcmute", source_event_id: "open", title: "Sự kiện mở đăng ký", participation_benefits: "Điểm rèn luyện",
         event_starts_at: iso(clock + hours(4)), registration_starts_at: iso(clock - hours(1)),
         registration_ends_at: iso(clock + hours(1)), registration_url: "https://example.org/register",
     };
     const unknownEvent = {
-        source: "youth_hcmute", source_event_id: "unknown", title: "Unknown event",
+        source: "youth_hcmute", source_event_id: "unknown", title: "Sự kiện chưa rõ",
         event_starts_at: iso(clock + hours(5)),
     };
     let snapshot = { events: [openEvent, unknownEvent], fetchedAt: clock };
@@ -463,6 +464,7 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
     const selectors = {
         "#refresh": refresh, "#events": list, "#filters": filters,
         "#status": element(), "#freshness": element(), "#language": language,
+        "#translation-tools": element(), "#translation-status": element(), "#translate": element(),
     };
     globalThis.document = {
         querySelector: selector => selectors[selector],
@@ -470,9 +472,18 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
         createElement: element,
         documentElement: {},
     };
+    const storage = new Map();
     globalThis.localStorage = {
-        getItem: key => key === snapshotKey ? JSON.stringify(snapshot) : null,
-        setItem() {},
+        getItem: key => key === snapshotKey ? JSON.stringify(snapshot) : storage.get(key) ?? null,
+        setItem: (key, value) => storage.set(key, value),
+    };
+    const translated = new Map([
+        ["Sự kiện mở đăng ký", "Open event"], ["Sự kiện chưa rõ", "Unknown event"], ["Tiêu đề cập nhật", "Updated title"],
+    ]);
+    const translate = t.mock.fn(async source => translated.get(source) ?? source);
+    globalThis.Translator = {
+        availability: async () => "available",
+        create: async () => ({ translate, destroy() {} }),
     };
     globalThis.chrome = {
         storage: { local: { get: async () => ({ [snapshotKey]: snapshot }) } },
@@ -492,6 +503,7 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
         delete globalThis.document;
         delete globalThis.localStorage;
         delete globalThis.chrome;
+        delete globalThis.Translator;
     });
     await import("../extension/popup.js");
     await new Promise(setImmediate);
@@ -507,8 +519,16 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
     open.listeners.click();
     assert.equal(redraws, 2);
     language.listeners.click();
+    await new Promise(setImmediate);
     assert.equal(redraws, 3);
     assert.equal(acknowledged.length, 1);
+    const firstCard = list.children[0].children[1].children[0].children[0];
+    assert.equal(firstCard.children[0].textContent, "Open event");
+    assert.equal(firstCard.children[0].title, "Sự kiện mở đăng ký");
+    assert.equal(firstCard.children[1].textContent, "Conduct points");
+    assert.equal(openEvent.title, "Sự kiện mở đăng ký");
+    assert.equal(translate.mock.callCount(), 1);
+    assert.equal(selectors["#translation-tools"].hidden, true);
 
     // The service worker returns a new snapshot with identical event data.
     snapshot = { events: structuredClone(snapshot.events), fetchedAt: clock };
@@ -518,10 +538,11 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
     assert.equal(acknowledged.length, 2);
 
     // A changed event title needs a redraw; a later registration deadline needs regrouping.
-    snapshot = { events: [{ ...openEvent, title: "Updated title" }, unknownEvent], fetchedAt: clock };
+    snapshot = { events: [{ ...openEvent, title: "Tiêu đề cập nhật" }, unknownEvent], fetchedAt: clock };
     refreshResult = { snapshot };
     failAcknowledgment = true;
     await refresh.listeners.click();
+    await new Promise(setImmediate);
     assert.equal(redraws, 4);
     assert.equal(list.children[0].children[1].children[0].children[0].children[0].textContent, "Updated title");
     assert.equal(acknowledged.length, 3);
@@ -538,4 +559,113 @@ test("popup reuses unchanged event cards and acknowledges each displayed snapsho
     assert.equal(redraws, 5);
     assert.equal(selectors["#status"].dataset.state, "stale");
     assert.equal(selectors["#freshness"].textContent.startsWith("Showing the saved list."), true);
+
+    all.listeners.click();
+    await new Promise(setImmediate);
+    assert.equal(translate.mock.callCount(), 3);
+    language.listeners.click();
+    assert.equal(list.children[0].children[1].children[0].children[0].children[0].textContent, "Sự kiện chưa rõ");
+    language.listeners.click();
+    await new Promise(setImmediate);
+    assert.equal(list.children[0].children[1].children[0].children[0].children[0].textContent, "Unknown event");
+    assert.equal(translate.mock.callCount(), 3);
+});
+
+test("translates on device and reuses the saved English cache and glossary", async t => {
+    const storage = new Map();
+    const cache = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) };
+    const translate = t.mock.fn(async text => `EN: ${text}`);
+    const destroy = t.mock.fn();
+    const create = t.mock.fn(async options => {
+        assert.equal(options.sourceLanguage, "vi");
+        assert.equal(options.targetLanguage, "en");
+        return { translate, destroy };
+    });
+    const api = { availability: async () => "available", create };
+    const service = createEventTranslator({ storage: cache, getApi: () => api });
+    assert.equal(service.lookup("  ĐIỂM RÈN LUYỆN  "), "Conduct points");
+    assert.equal(service.lookup("Điểm CTXH"), "Community service points");
+    const results = new Map();
+    const state = await service.translate(() => ["Ngày hội", "Ngày hội", "Điểm CTXH"], {
+        signal: new AbortController().signal, onStatus() {}, onTranslation: (source, value) => results.set(source, value),
+    });
+    assert.equal(state, "complete");
+    assert.equal(results.get("Ngày hội"), "EN: Ngày hội");
+    assert.equal(results.get("Điểm CTXH"), "Community service points");
+    assert.equal(translate.mock.callCount(), 1);
+    assert.equal(create.mock.callCount(), 1);
+    assert.equal(destroy.mock.callCount(), 1);
+    const reopened = createEventTranslator({ storage: cache, getApi: () => undefined });
+    assert.equal(reopened.lookup("Ngày hội"), "EN: Ngày hội");
+    assert.equal(reopened.lookup("Ngày hội mới"), undefined);
+});
+
+test("requires a user gesture for the first model download and reports progress", async t => {
+    const statuses = [];
+    let active = false;
+    const create = t.mock.fn(async options => {
+        options.monitor({ addEventListener(name, handler) {
+            assert.equal(name, "downloadprogress");
+            handler({ loaded: .5 });
+        } });
+        return { translate: async () => "Workshop", destroy() {} };
+    });
+    const api = { availability: async () => "downloadable", create };
+    const service = createEventTranslator({ storage: { getItem: () => null, setItem() {} }, getApi: () => api, hasActivation: () => active });
+    const options = { signal: new AbortController().signal, onStatus: (...status) => statuses.push(status), onTranslation() {} };
+    assert.equal(await service.translate(() => ["Hội thảo"], options), "needsDownload");
+    assert.equal(create.mock.callCount(), 0);
+    active = true;
+    assert.equal(await service.translate(() => ["Hội thảo"], options), "complete");
+    assert.equal(service.lookup("Hội thảo"), "Workshop");
+    assert.deepEqual(statuses, [["downloading"], ["downloading", 50], ["translating"]]);
+});
+
+test("keeps originals on unsupported browsers, per-item errors and cancellation", async t => {
+    t.mock.method(console, "warn", () => {});
+    const storage = { getItem: () => null, setItem() {} };
+    const options = { signal: new AbortController().signal, onStatus() {}, onTranslation() {} };
+    const unsupported = createEventTranslator({ storage, getApi: () => undefined });
+    assert.equal(await unsupported.translate(() => ["Hội thảo"], options), "unsupported");
+    assert.equal(unsupported.lookup("Hội thảo"), undefined);
+    const create = t.mock.fn(async () => ({
+        async translate(text) {
+            if (text === "Thất bại") throw new Error("Test failure");
+            return "Success";
+        }, destroy() {},
+    }));
+    const service = createEventTranslator({ storage, getApi: () => ({ availability: async () => "available", create }) });
+    assert.equal(await service.translate(() => ["Thất bại", "Thành công"], options), "failed");
+    assert.equal(service.lookup("Thất bại"), undefined);
+    assert.equal(service.lookup("Thành công"), "Success");
+
+    const controller = new AbortController();
+    const cancelled = createEventTranslator({ storage, getApi: () => ({ availability: async () => "available", create: async () => ({
+        async translate() { controller.abort(); return "Must not be stored"; }, destroy() {},
+    }) }) });
+    assert.equal(await cancelled.translate(() => ["Đã dừng"], { ...options, signal: controller.signal }), "cancelled");
+    assert.equal(cancelled.lookup("Đã dừng"), undefined);
+});
+
+test("translation follows the current rendered texts when the feed changes", async t => {
+    const pending = new Set(["Sự kiện cũ", "Đã ẩn"]);
+    let finishFirst;
+    const translate = t.mock.fn(text => text === "Sự kiện cũ"
+        ? new Promise(resolve => { finishFirst = resolve; })
+        : Promise.resolve("New event"));
+    const service = createEventTranslator({
+        storage: { getItem: () => null, setItem() {} },
+        getApi: () => ({ availability: async () => "available", create: async () => ({ translate, destroy() {} }) }),
+    });
+    const task = service.translate(() => pending.values(), {
+        signal: new AbortController().signal, onStatus() {}, onTranslation: source => pending.delete(source),
+    });
+    await new Promise(setImmediate);
+    pending.clear();
+    pending.add("Sự kiện mới");
+    finishFirst("Old event");
+    assert.equal(await task, "complete");
+    assert.equal(service.lookup("Sự kiện mới"), "New event");
+    assert.equal(pending.size, 0);
+    assert.deepEqual(translate.mock.calls.map(call => call.arguments[0]), ["Sự kiện cũ", "Sự kiện mới"]);
 });

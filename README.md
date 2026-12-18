@@ -13,6 +13,8 @@ flowchart LR
 
 Tiện ích đọc trực tiếp API JSON của Youth HCMUTE, chỉ hiển thị sự kiện được duyệt, đang hoạt động và chưa đến giờ bắt đầu. Service worker kiểm tra mỗi 5 phút khi trình duyệt hoạt động. Nút **Tải lại** kiểm tra ngay. Nếu API tạm thời lỗi, popup hiển thị bản lưu còn sự kiện sắp tới và ghi rõ trạng thái.
 
+Khi chuyển sang **EN**, extension dùng Translator API tích hợp của Chrome/Edge để dịch tiêu đề và quyền lợi ngay trên thiết bị. Trình duyệt cần hỗ trợ cặp ngôn ngữ VI–EN và có thể yêu cầu tải mô hình trong lần đầu. Bản dịch được lưu cục bộ; nếu mô hình chưa sẵn sàng hoặc không hỗ trợ, nội dung gốc vẫn hiển thị. Các thuật ngữ DRL/CTXH được dịch bằng từ điển tích hợp.
+
 ## Cấu trúc
 
 | Vị trí | Vai trò |
